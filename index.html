@@ -1,6 +1,24 @@
 <!DOCTYPE html>
 <html lang="vi">
 <head>
+  <script type="module">
+  import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
+
+  const supabase = createClient(
+    'https://xpkvabavlqmszedneytp.supabase.co',
+    'sb_publishable_iouaBzpqjSMoDb1C_ALn7g_HygXEj8u'
+  );
+  window.smartdormSupabase = supabase;
+
+  window.addEventListener('DOMContentLoaded', async () => {
+    const { data, error } = await supabase.from('users').select('*');
+    if (error) {
+      console.error('Lỗi kết nối Supabase:', error.message);
+      return;
+    }
+    console.log('Đã kết nối Supabase thành công! Số tài khoản:', data?.length || 0);
+  });
+</script>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>NOI TRU SO – Ứng dụng Nội trú Thông minh | Trường PT DTNT TP Huế</title>
@@ -2434,25 +2452,5 @@
       renderApp();
     });
   </script>
-  <script type="module">
-  import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
-
-  const SUPABASE_URL = 'https://xpkvabavlqmszcdneytp.supabase.co';
-  const SUPABASE_KEY = 'sb_publishable_iouaBzpqjSMoDb1C_ALn7g_HygXEj8u';
-
-  const supabase = createClient(SUPABASE_URL, SUPABASE_KEY);
-  window.smartdormSupabase = supabase;
-
-  async function initSupabaseSync() {
-    const { data, error } = await supabase.from('users').select('*');
-    if (error) {
-      console.error('Lỗi kết nối Supabase:', error.message);
-      return;
-    }
-    console.log('Đã kết nối Supabase thành công! Số tài khoản:', data?.length || 0);
-  }
-
-  window.addEventListener('DOMContentLoaded', initSupabaseSync);
-</script>
 </body>
 </html>
