@@ -2430,10 +2430,28 @@
         showToast('Không thể khôi phục bản sao lưu này.', 'error');
       }
     }
-
     window.addEventListener('DOMContentLoaded', () => {
       renderApp();
     });
-  </script>
+  <script type="module">
+  import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
+
+  const SUPABASE_URL = 'https://xpkvabavlqmszcdneytp.supabase.co';
+  const SUPABASE_KEY = 'sb_publishable_iouaBzpqjSMoDb1C_ALn7g_HygXEj8u';
+
+  const supabase = createClient(SUPABASE_URL, SUPABASE_KEY);
+  window.smartdormSupabase = supabase;
+
+  async function initSupabaseSync() {
+    const { data, error } = await supabase.from('users').select('*');
+    if (error) {
+      console.error('Lỗi kết nối Supabase:', error.message);
+      return;
+    }
+    console.log('Đã kết nối Supabase thành công! Số tài khoản:', data?.length || 0);
+  }
+
+  window.addEventListener('DOMContentLoaded', initSupabaseSync);
+</script>
 </body>
 </html>
