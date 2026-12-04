@@ -1,3 +1,8 @@
+
+
+
+Biểu tượng HTML
+index-smartdorm-hue-fixed
 <!DOCTYPE html>
 <html lang="vi">
 <head>
@@ -28,6 +33,31 @@
             window.renderApp();
           }
         }
+
+        try {
+          supabase
+            .channel('smartdorm-users-sync')
+            .on('postgres_changes', { event: '*', schema: 'public', table: 'users' }, async () => {
+              if (typeof window.syncUsersFromSupabase === 'function') {
+                await window.syncUsersFromSupabase();
+                if (typeof window.renderApp === 'function') {
+                  window.renderApp();
+                }
+              }
+            })
+            .subscribe();
+        } catch (rtErr) {
+          console.warn('Realtime kênh users chưa bật:', rtErr?.message || rtErr);
+        }
+
+        document.addEventListener('visibilitychange', async () => {
+          if (!document.hidden && typeof window.syncUsersFromSupabase === 'function') {
+            await window.syncUsersFromSupabase();
+            if (typeof window.renderApp === 'function') {
+              window.renderApp();
+            }
+          }
+        });
       } catch (err) {
         console.error('Lỗi kết nối Supabase:', err?.message || err);
       }
@@ -298,7 +328,14 @@
 
   <script>
     const STORAGE_KEY = 'smartdorm_hue_empty_store_v1';
-    const INTERNAL_STAFF_CODE = 'SMARTDORM-HUE';
+    const DEVICE_SESSION_KEY = 'smartdorm_hue_device_session_v1';
+    // Danh sách mã xác thực nội bộ (không phân biệt chữ hoa/thường, tự loại bỏ khoảng trắng thừa)
+    const INTERNAL_STAFF_CODES = [
+      'SMARTDORM-HUE',
+      'GV-DTNTHUE',
+      'BGH-DTNTHUE',
+      'NOITRU-HUE'
+    ];
     const MEAL_CUTOFF_MINUTES = 120;
     const MEAL_SCHEDULE_MINUTES = {
       'Sáng': 6 * 60 + 30,
@@ -529,6 +566,28 @@
       return now.toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' }) + ' • ' + now.toLocaleDateString('vi-VN');
     }
 
+    function loadDeviceSession() {
+      try {
+        const raw = localStorage.getItem(DEVICE_SESSION_KEY);
+        if (!raw) return null;
+        return JSON.parse(raw);
+      } catch {
+        return null;
+      }
+    }
+
+    function saveDeviceSession(sessionObj) {
+      try {
+        if (!sessionObj) {
+          localStorage.removeItem(DEVICE_SESSION_KEY);
+          return;
+        }
+        localStorage.setItem(DEVICE_SESSION_KEY, JSON.stringify(sessionObj));
+      } catch (err) {
+        console.warn('Không lưu được phiên trên thiết bị:', err);
+      }
+    }
+
     function createInitialState() {
       return {
         currentUserId: null,
@@ -554,6 +613,12 @@
     let db = loadDatabase();
 
     function loadDatabase() {
+      const devSession = loadDeviceSession();
+      const deviceUserId = devSession && Object.prototype.hasOwnProperty.call(devSession, 'userId')
+        ? devSession.userId
+        : null;
+      const deviceRemembered = devSession?.rememberedLogin || { identifier: '', password: '' };
+
       try {
         const raw = localStorage.getItem(STORAGE_KEY);
         if (raw) {
@@ -561,7 +626,9 @@
           if (parsed && Array.isArray(parsed.users)) {
             return {
               ...createInitialState(),
-              ...parsed
+              ...parsed,
+              currentUserId: deviceUserId,
+              rememberedLogin: deviceRemembered
             };
           }
         }
@@ -569,12 +636,18 @@
         console.warn('Khởi tạo kho dữ liệu rỗng mới:', err);
       }
       const fresh = createInitialState();
+      fresh.currentUserId = deviceUserId;
+      fresh.rememberedLogin = deviceRemembered;
       saveDatabase(fresh, false, false);
       return fresh;
     }
 
     function saveDatabase(targetDb = db, recordAutoSnapshot = true, showSyncBadge = true) {
       try {
+        saveDeviceSession({
+          userId: targetDb.currentUserId || null,
+          rememberedLogin: targetDb.rememberedLogin || { identifier: '', password: '' }
+        });
         if (recordAutoSnapshot) {
           const snapshotPayload = {
             ...targetDb,
@@ -679,6 +752,7 @@
       db.currentUserId = null;
       db.activeStudentTab = 'home';
       db.activeStudentModule = null;
+      saveDeviceSession(null);
       saveDatabase(db, false, true);
       showToast('Đã đăng xuất khỏi SmartDorm Huế.', 'info');
       renderApp();
@@ -955,6 +1029,51 @@
       if (zoneInput) zoneInput.required = isQn;
     }
 
+    function isValidStaffCode(codeInput) {
+      const cleaned = String(codeInput || '').trim().toUpperCase();
+      if (!cleaned) return false;
+      return INTERNAL_STAFF_CODES.some(validCode => validCode.toUpperCase() === cleaned);
+    }
+
+    function normalizeSupabaseUserRow(row) {
+      const rawGroup = row.group || row.user_group || row.role_group || 'student';
+      const rawSubRole = row.subRole || row.sub_role || row.subrole || null;
+      const scopeClass = row.scopeClass || row.scope_class || row.scopeclass || null;
+      const scopeZone = row.scopeZone || row.scope_zone || row.scopezone || null;
+
+      let roleLabel = row.roleLabel || row.role_label || row.rolelabel;
+      if (!roleLabel) {
+        if (rawGroup === 'student') roleLabel = 'Học sinh nội trú';
+        else if (rawSubRole === 'gvcn') roleLabel = `Giáo viên chủ nhiệm (${scopeClass || ''})`;
+        else if (rawSubRole === 'quannhiem') roleLabel = `Giáo viên quản nhiệm (${scopeZone || ''})`;
+        else if (rawSubRole === 'yte') roleLabel = 'Y tế học đường';
+        else if (rawSubRole === 'tamly') roleLabel = 'Tư vấn tâm lý học đường';
+        else if (rawSubRole === 'bepan') roleLabel = 'Nhà ăn nội trú';
+        else if (rawSubRole === 'baotri') roleLabel = 'Cơ sở vật chất / Bảo trì';
+        else if (rawSubRole === 'bgh') roleLabel = 'Ban Giám hiệu';
+        else roleLabel = 'Cán bộ / Giáo viên';
+      }
+
+      return {
+        id: String(row.id),
+        name: row.name || row.full_name || row.username || 'Người dùng',
+        username: String(row.username || '').trim(),
+        password: String(row.password || ''),
+        group: rawGroup,
+        subRole: rawSubRole,
+        roleLabel,
+        khoi: row.khoi || 'Khối 11',
+        lop: row.lop || '',
+        khu: row.khu || '',
+        phong: row.phong || '',
+        giuong: row.giuong || '',
+        scopeClass,
+        scopeZone,
+        isRoomLeader: Boolean(row.isRoomLeader ?? row.is_room_leader ?? row.isroomleader ?? false),
+        approved: row.approved !== false
+      };
+    }
+
     async function syncUsersFromSupabase() {
       const sb = window.smartdormSupabase;
       if (!sb) return;
@@ -965,34 +1084,23 @@
           console.warn('Chưa đồng bộ được bảng users từ Supabase:', error.message);
           return;
         }
-        if (Array.isArray(data) && data.length > 0) {
-          const normalized = data.map(row => ({
-            id: String(row.id),
-            name: row.name || row.full_name || row.username || 'Người dùng',
-            username: row.username || '',
-            password: row.password || '',
-            group: row.group || 'student',
-            subRole: row.subRole || row.sub_role || null,
-            roleLabel: row.roleLabel || row.role_label || 'Học sinh nội trú',
-            khoi: row.khoi || 'Khối 11',
-            lop: row.lop || '',
-            khu: row.khu || '',
-            phong: row.phong || '',
-            giuong: row.giuong || '',
-            scopeClass: row.scopeClass || row.scope_class || null,
-            scopeZone: row.scopeZone || row.scope_zone || null,
-            isRoomLeader: Boolean(row.isRoomLeader ?? row.is_room_leader ?? false),
-            approved: row.approved !== false
-          }));
+        if (Array.isArray(data)) {
+          const normalized = data.map(normalizeSupabaseUserRow);
 
-          const localOnly = (db.users || []).filter(
-            localU => !normalized.some(
+          const localPendingOnly = (db.users || []).filter(
+            localU => localU._pendingCloud && !normalized.some(
               cloudU =>
                 String(cloudU.id) === String(localU.id) ||
-                cloudU.username.toLowerCase() === localU.username.toLowerCase()
+                cloudU.username.toLowerCase() === String(localU.username || '').toLowerCase()
             )
           );
-          db.users = [...normalized, ...localOnly];
+          db.users = [...normalized, ...localPendingOnly];
+
+          const devSession = loadDeviceSession();
+          if (devSession && Object.prototype.hasOwnProperty.call(devSession, 'userId')) {
+            db.currentUserId = devSession.userId;
+          }
+
           saveDatabase(db, false, false);
         }
       } catch (err) {
@@ -1090,8 +1198,8 @@
       const role = document.getElementById('reg-st-role').value;
       const code = document.getElementById('reg-st-code').value.trim();
 
-      if (code !== INTERNAL_STAFF_CODE) {
-        showToast('Mã xác thực nội bộ không hợp lệ.', 'error');
+      if (!isValidStaffCode(code)) {
+        showToast('Mã xác thực nội bộ không hợp lệ. Vui lòng kiểm tra lại mã do nhà trường cấp.', 'error');
         return;
       }
 
