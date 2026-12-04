@@ -22,6 +22,12 @@
           return;
         }
         console.log('Đã kết nối Supabase thành công! Số tài khoản:', data?.length || 0);
+        if (typeof window.syncUsersFromSupabase === 'function') {
+          await window.syncUsersFromSupabase();
+          if (typeof window.renderApp === 'function') {
+            window.renderApp();
+          }
+        }
       } catch (err) {
         console.error('Lỗi kết nối Supabase:', err?.message || err);
       }
@@ -126,10 +132,10 @@
       </div>
 
       <div class="flex items-center gap-2 shrink-0">
-        <button onclick="openBackupModal()" class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white/12 hover:bg-white/20 border border-white/20 text-xs sm:text-sm font-medium transition" title="Sao lưu & Lịch sử dữ liệu">
+        <button onclick="openBackupModal()" class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white/15 hover:bg-white/20 border border-white/20 text-xs sm:text-sm font-medium transition" title="Sao lưu & Lịch sử dữ liệu">
           <i class="ph-bold ph-database text-teal-200"></i>
           <span class="hidden sm:inline">Sao lưu & Lịch sử</span>
-          <span class="px-1.5 py-0.2 rounded-full bg-emerald-400/25 text-emerald-100 text-[10px] font-bold" id="header-sync-badge">LIVE</span>
+          <span class="px-1.5 py-0.5 rounded-full bg-emerald-400/25 text-emerald-100 text-[10px] font-bold" id="header-sync-badge">LIVE</span>
         </button>
         <button id="btn-logout" onclick="handleLogout()" class="hidden inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-rose-500/20 hover:bg-rose-500/35 border border-rose-300/30 text-xs sm:text-sm font-medium text-rose-100 transition">
           <i class="ph-bold ph-sign-out"></i>
@@ -148,7 +154,7 @@
   </nav>
 
   <!-- Cửa sổ (Modal) Quên mật khẩu / Yêu cầu cấp lại -->
-  <div id="forgot-password-modal" class="fixed inset-0 z-50 hidden bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4">
+  <div id="forgot-password-modal" class="fixed inset-0 z-50 hidden bg-slate-950/60 backdrop-blur-sm flex items-center justify-center p-4">
     <div class="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border border-slate-100">
       <div class="flex items-center justify-between mb-4">
         <div class="flex items-center gap-2.5">
@@ -193,7 +199,7 @@
   </div>
 
   <!-- Cửa sổ (Modal) Sao lưu tự động, Phục hồi bản chụp & Nhật ký hệ thống -->
-  <div id="backup-modal" class="fixed inset-0 z-50 hidden bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5">
+  <div id="backup-modal" class="fixed inset-0 z-50 hidden bg-slate-950/60 backdrop-blur-sm flex items-center justify-center p-3 sm:p-5">
     <div class="bg-white rounded-3xl max-w-3xl w-full max-h-[88vh] flex flex-col shadow-2xl border border-slate-100 overflow-hidden">
       <div class="px-5 py-4 bg-slate-900 text-white flex items-center justify-between">
         <div class="flex items-center gap-2.5">
@@ -239,7 +245,7 @@
   </div>
 
   <!-- Cửa sổ (Modal) Chỉnh sửa hồ sơ nơi ở của học sinh -->
-  <div id="edit-dorm-modal" class="fixed inset-0 z-50 hidden bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4">
+  <div id="edit-dorm-modal" class="fixed inset-0 z-50 hidden bg-slate-950/60 backdrop-blur-sm flex items-center justify-center p-4">
     <div class="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border border-slate-100">
       <div class="flex items-center justify-between mb-4">
         <h3 class="font-bold text-slate-900 text-base flex items-center gap-2">
@@ -300,7 +306,6 @@
       'Chiều': 17 * 60 + 30
     };
 
-    // ===== SMARTDORM HUẾ: VỊ TRÍ VÀ THỜI TIẾT =====
     const WEATHER_CODES = {
       0: ["Trời quang", "ph-sun"],
       1: ["Ít mây", "ph-sun"],
@@ -360,7 +365,6 @@
           </div>
 
           <div class="mt-4 grid grid-cols-2 sm:grid-cols-4 gap-3">
-
             <div class="col-span-2 flex items-center gap-3
               rounded-2xl bg-white/80 p-3">
               <i id="weather-icon"
@@ -477,7 +481,6 @@
         setText("weather-advice", advice);
       }
 
-      // Nếu không cấp quyền vị trí thì dùng Huế
       async function useHueFallback() {
         try {
           await loadWeather(
@@ -590,10 +593,10 @@
           const badge = document.getElementById('header-sync-badge');
           if (badge) {
             badge.textContent = 'ĐÃ ĐỒNG BỘ';
-            badge.className = 'px-1.5 py-0.2 rounded-full bg-emerald-400/30 text-white text-[10px] font-bold';
+            badge.className = 'px-1.5 py-0.5 rounded-full bg-emerald-400/30 text-white text-[10px] font-bold';
             setTimeout(() => {
               badge.textContent = 'LIVE';
-              badge.className = 'px-1.5 py-0.2 rounded-full bg-emerald-400/25 text-emerald-100 text-[10px] font-bold';
+              badge.className = 'px-1.5 py-0.5 rounded-full bg-emerald-400/25 text-emerald-100 text-[10px] font-bold';
             }, 1400);
           }
         }
@@ -714,6 +717,7 @@
 
       mountWeatherWidget();
     }
+    window.renderApp = renderApp;
 
     function renderAuthScreen() {
       const root = document.getElementById('app-root');
@@ -724,11 +728,11 @@
         <div class="max-w-xl mx-auto">
           <div class="bg-white rounded-3xl shadow-sm border border-slate-200/80 overflow-hidden">
             <div class="grid grid-cols-2 p-1.5 bg-slate-100 m-4 rounded-2xl">
-              <button onclick="setAuthTab('login')" class="py-2.5 rounded-xl text-sm font-bold transition flex items-center justify-center gap-2 ${isLogin ? 'bg-white text-indigo-700 shadow-xs' : 'text-slate-600 hover:text-slate-900'}">
+              <button onclick="setAuthTab('login')" class="py-2.5 rounded-xl text-sm font-bold transition flex items-center justify-center gap-2 ${isLogin ? 'bg-white text-indigo-700 shadow-sm' : 'text-slate-600 hover:text-slate-900'}">
                 <i class="ph-bold ph-sign-in"></i>
                 Đăng nhập
               </button>
-              <button onclick="setAuthTab('register')" class="py-2.5 rounded-xl text-sm font-bold transition flex items-center justify-center gap-2 ${!isLogin ? 'bg-white text-teal-700 shadow-xs' : 'text-slate-600 hover:text-slate-900'}">
+              <button onclick="setAuthTab('register')" class="py-2.5 rounded-xl text-sm font-bold transition flex items-center justify-center gap-2 ${!isLogin ? 'bg-white text-teal-700 shadow-sm' : 'text-slate-600 hover:text-slate-900'}">
                 <i class="ph-bold ph-user-plus"></i>
                 Đăng ký
               </button>
@@ -951,11 +955,59 @@
       if (zoneInput) zoneInput.required = isQn;
     }
 
-    function handleLoginSubmit(e) {
+    async function syncUsersFromSupabase() {
+      const sb = window.smartdormSupabase;
+      if (!sb) return;
+
+      try {
+        const { data, error } = await sb.from('users').select('*');
+        if (error) {
+          console.warn('Chưa đồng bộ được bảng users từ Supabase:', error.message);
+          return;
+        }
+        if (Array.isArray(data) && data.length > 0) {
+          const normalized = data.map(row => ({
+            id: String(row.id),
+            name: row.name || row.full_name || row.username || 'Người dùng',
+            username: row.username || '',
+            password: row.password || '',
+            group: row.group || 'student',
+            subRole: row.subRole || row.sub_role || null,
+            roleLabel: row.roleLabel || row.role_label || 'Học sinh nội trú',
+            khoi: row.khoi || 'Khối 11',
+            lop: row.lop || '',
+            khu: row.khu || '',
+            phong: row.phong || '',
+            giuong: row.giuong || '',
+            scopeClass: row.scopeClass || row.scope_class || null,
+            scopeZone: row.scopeZone || row.scope_zone || null,
+            isRoomLeader: Boolean(row.isRoomLeader ?? row.is_room_leader ?? false),
+            approved: row.approved !== false
+          }));
+
+          const localOnly = (db.users || []).filter(
+            localU => !normalized.some(
+              cloudU =>
+                String(cloudU.id) === String(localU.id) ||
+                cloudU.username.toLowerCase() === localU.username.toLowerCase()
+            )
+          );
+          db.users = [...normalized, ...localOnly];
+          saveDatabase(db, false, false);
+        }
+      } catch (err) {
+        console.warn('Lỗi khi tải danh sách tài khoản từ Supabase:', err);
+      }
+    }
+    window.syncUsersFromSupabase = syncUsersFromSupabase;
+
+    async function handleLoginSubmit(e) {
       e.preventDefault();
       const identifier = document.getElementById('login-identifier').value.trim();
       const password = document.getElementById('login-password').value;
       const remember = document.getElementById('login-remember').checked;
+
+      await syncUsersFromSupabase();
 
       const found = db.users.find(
         u => u.username.toLowerCase() === identifier.toLowerCase() && u.password === password
@@ -976,7 +1028,7 @@
       renderApp();
     }
 
-    function handleStudentRegister(e) {
+    async function handleStudentRegister(e) {
       e.preventDefault();
       const name = document.getElementById('reg-hs-name').value.trim();
       const username = document.getElementById('reg-hs-user').value.trim();
@@ -986,6 +1038,8 @@
       const khu = document.getElementById('reg-hs-khu').value.trim();
       const phong = document.getElementById('reg-hs-phong').value.trim();
       const giuong = document.getElementById('reg-hs-giuong').value.trim();
+
+      await syncUsersFromSupabase();
 
       if (db.users.some(u => u.username.toLowerCase() === username.toLowerCase())) {
         showToast('Tên đăng nhập hoặc SĐT này đã tồn tại.', 'warning');
@@ -1008,6 +1062,16 @@
         approved: true
       };
 
+      const sb = window.smartdormSupabase;
+      if (sb) {
+        const { error } = await sb.from('users').insert([newUser]);
+        if (error) {
+          console.error('Lỗi lưu tài khoản lên Supabase:', error.message);
+          showToast('Không lưu được tài khoản lên Supabase: ' + error.message, 'error');
+          return;
+        }
+      }
+
       db.users.push(newUser);
       db.currentUserId = newUser.id;
       db.activeStudentTab = 'home';
@@ -1018,7 +1082,7 @@
       renderApp();
     }
 
-    function handleStaffRegister(e) {
+    async function handleStaffRegister(e) {
       e.preventDefault();
       const name = document.getElementById('reg-st-name').value.trim();
       const username = document.getElementById('reg-st-user').value.trim();
@@ -1030,6 +1094,8 @@
         showToast('Mã xác thực nội bộ không hợp lệ.', 'error');
         return;
       }
+
+      await syncUsersFromSupabase();
 
       if (db.users.some(u => u.username.toLowerCase() === username.toLowerCase())) {
         showToast('Tên đăng nhập hoặc SĐT này đã tồn tại.', 'warning');
@@ -1062,6 +1128,16 @@
         scopeZone: meta.scopeZone || null,
         approved: true
       };
+
+      const sb = window.smartdormSupabase;
+      if (sb) {
+        const { error } = await sb.from('users').insert([newStaff]);
+        if (error) {
+          console.error('Lỗi lưu tài khoản cán bộ/GV lên Supabase:', error.message);
+          showToast('Không lưu được tài khoản lên Supabase: ' + error.message, 'error');
+          return;
+        }
+      }
 
       db.users.push(newStaff);
       db.currentUserId = newStaff.id;
@@ -1141,7 +1217,7 @@
       const todayCheckin = db.healthCheckins.find(h => h.studentId === user.id);
 
       const desktopTabs = `
-        <div class="hidden sm:flex items-center justify-between gap-3 mb-4 bg-white p-2 rounded-2xl border border-slate-200/80 shadow-2xs">
+        <div class="hidden sm:flex items-center justify-between gap-3 mb-4 bg-white p-2 rounded-2xl border border-slate-200/80 shadow-sm">
           <div class="flex items-center gap-1.5">
             <button onclick="setStudentTab('home')" class="px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 transition ${db.activeStudentTab === 'home' ? 'bg-indigo-600 text-white' : 'text-slate-600 hover:bg-slate-100'}">
               <i class="ph-bold ph-house"></i>
@@ -1165,7 +1241,7 @@
       `;
 
       const layer1 = `
-        <section class="bg-white rounded-3xl p-4 sm:p-5 border border-slate-200/80 shadow-2xs mb-4">
+        <section class="bg-white rounded-3xl p-4 sm:p-5 border border-slate-200/80 shadow-sm mb-4">
           <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div>
               <div class="flex items-center gap-2 flex-wrap">
@@ -1205,7 +1281,7 @@
               `}
 
               ${user.isRoomLeader ? `
-                <button onclick="setStudentTab('room_mgmt')" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-xs font-bold shadow-xs transition">
+                <button onclick="setStudentTab('room_mgmt')" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-xs font-bold shadow-sm transition">
                   <i class="ph-bold ph-users-four"></i>
                   <span>Quản lý phòng</span>
                 </button>
@@ -1369,7 +1445,7 @@
         );
 
         return backBtn + `
-          <div class="bg-white rounded-3xl p-5 border border-slate-200/80 shadow-2xs space-y-5">
+          <div class="bg-white rounded-3xl p-5 border border-slate-200/80 shadow-sm space-y-5">
             <div>
               <h3 class="text-lg font-extrabold text-slate-900">Check-in sức khỏe & giấc ngủ</h3>
               <p class="text-xs text-slate-500">
@@ -1470,7 +1546,7 @@
 
         return backBtn + `
           <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
-            <div class="bg-white rounded-3xl p-5 border border-slate-200/80 shadow-2xs space-y-4">
+            <div class="bg-white rounded-3xl p-5 border border-slate-200/80 shadow-sm space-y-4">
               <div>
                 <h3 class="text-base font-extrabold text-slate-900 flex items-center gap-2">
                   <i class="ph-duotone ph-bowl-steam text-amber-600 text-xl"></i>
@@ -1527,7 +1603,7 @@
               </div>
             </div>
 
-            <div class="bg-white rounded-3xl p-5 border border-slate-200/80 shadow-2xs space-y-4">
+            <div class="bg-white rounded-3xl p-5 border border-slate-200/80 shadow-sm space-y-4">
               <div>
                 <h3 class="text-base font-extrabold text-slate-900 flex items-center gap-2">
                   <i class="ph-duotone ph-calendar-x text-indigo-600 text-xl"></i>
@@ -1599,7 +1675,7 @@
 
       if (mod === 'sharing') {
         return backBtn + `
-          <div class="bg-white rounded-3xl p-5 border border-slate-200/80 shadow-2xs space-y-5">
+          <div class="bg-white rounded-3xl p-5 border border-slate-200/80 shadow-sm space-y-5">
             <div>
               <h3 class="text-lg font-extrabold text-slate-900">Chia sẻ đồ dùng phát sinh</h3>
               <p class="text-xs text-slate-500">
@@ -1668,7 +1744,7 @@
       if (mod === 'maintenance') {
         const roomTickets = db.maintenanceTickets.filter(t => t.khu === user.khu && t.phong === user.phong);
         return backBtn + `
-          <div class="bg-white rounded-3xl p-5 border border-slate-200/80 shadow-2xs space-y-5">
+          <div class="bg-white rounded-3xl p-5 border border-slate-200/80 shadow-sm space-y-5">
             <div>
               <h3 class="text-lg font-extrabold text-slate-900">Báo hỏng phòng ở</h3>
               <p class="text-xs text-slate-500">
@@ -1684,7 +1760,7 @@
                 </div>
                 <div>
                   <label class="block text-xs font-bold text-slate-700 mb-1">Mức độ</label>
-                  <select id="mt-urgency" class="w-full px-3 py-2.5 rounded-xl border border-slate-300 text-sm bg-white">
+                  <select id="mt-urgency" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm bg-white">
                     <option value="Bình thường">Bình thường</option>
                     <option value="Cần sửa gấp">Cần sửa gấp</option>
                   </select>
@@ -1726,7 +1802,7 @@
       const roomRepairs = db.maintenanceTickets.filter(t => t.khu === user.khu && t.phong === user.phong);
 
       return `
-        <div class="bg-white rounded-3xl p-5 border border-teal-200 shadow-2xs space-y-5">
+        <div class="bg-white rounded-3xl p-5 border border-teal-200 shadow-sm space-y-5">
           <div>
             <span class="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-teal-50 text-teal-700">
               Trưởng phòng • Chỉ xem trạng thái check-in & báo hỏng chung
@@ -1782,7 +1858,7 @@
       const myThreads = db.counselingThreads.filter(t => t.studentId === user.id);
 
       return `
-        <div class="bg-white rounded-3xl p-5 border border-slate-200/80 shadow-2xs space-y-5">
+        <div class="bg-white rounded-3xl p-5 border border-slate-200/80 shadow-sm space-y-5">
           <div>
             <span class="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-teal-50 text-teal-700">
               <i class="ph-fill ph-lock-key"></i> Bảo mật 1-1 / Ẩn danh
