@@ -1181,19 +1181,39 @@
 
       let res = await sb.from('users').insert([payload]).select();
       if (res.error) {
-        // Thử lại với bộ cột cơ bản nếu bảng trên Supabase chưa có một số cột mở rộng
-        const minimalPayload = {
+        // Thử lại lần 1: chỉ dùng các cột cơ bản phổ biến (id, name, username, password, role_label / roleLabel)
+        const basePayload = {
+          id: userObj.id,
+          name: userObj.name,
+          username: userObj.username,
+          password: userObj.password
+        };
+        const fallback1 = await sb.from('users').insert([{ ...basePayload, roleLabel: userObj.roleLabel || userObj.group || 'user' }]).select();
+        if (!fallback1.error) {
+          return { ok: true, data: fallback1.data };
+        }
+
+        // Thử lại lần 2: dùng tên cột snake_case nếu bảng trên Supabase tạo theo chuẩn snake_case
+        const snakePayload = {
           id: userObj.id,
           name: userObj.name,
           username: userObj.username,
           password: userObj.password,
-          roleLabel: userObj.roleLabel || userObj.group || 'user'
+          role_label: userObj.roleLabel || userObj.group || 'user'
         };
-        const fallbackRes = await sb.from('users').insert([minimalPayload]).select();
-        if (!fallbackRes.error) {
-          return { ok: true, data: fallbackRes.data };
+        const fallback2 = await sb.from('users').insert([snakePayload]).select();
+        if (!fallback2.error) {
+          return { ok: true, data: fallback2.data };
         }
-        return { ok: false, errorMessage: res.error.message || fallbackRes.error.message };
+
+        // Thử lại lần 3: chỉ gửi (id, name, username, password) nếu bảng chỉ có 4 cột cốt lõi này
+        const minimalPayload = { ...basePayload };
+        const fallback3 = await sb.from('users').insert([minimalPayload]).select();
+        if (!fallback3.error) {
+          return { ok: true, data: fallback3.data };
+        }
+
+        return { ok: false, errorMessage: fallback3.error.message || fallback2.error.message || res.error.message };
       }
 
       return { ok: true, data: res.data };
