@@ -1104,6 +1104,51 @@
     }
     window.syncUsersFromSupabase = syncUsersFromSupabase;
 
+    async function insertUserToSupabase(userObj) {
+      const sb = window.smartdormSupabase;
+      if (!sb) {
+        return { ok: false, errorMessage: 'Chưa khởi tạo kết nối Supabase trên trang.' };
+      }
+
+      const payload = {
+        id: userObj.id,
+        name: userObj.name,
+        username: userObj.username,
+        password: userObj.password,
+        group: userObj.group,
+        subRole: userObj.subRole ?? null,
+        roleLabel: userObj.roleLabel ?? null,
+        khoi: userObj.khoi ?? null,
+        lop: userObj.lop ?? null,
+        khu: userObj.khu ?? null,
+        phong: userObj.phong ?? null,
+        giuong: userObj.giuong ?? null,
+        scopeClass: userObj.scopeClass ?? null,
+        scopeZone: userObj.scopeZone ?? null,
+        isRoomLeader: Boolean(userObj.isRoomLeader ?? false),
+        approved: userObj.approved !== false
+      };
+
+      let res = await sb.from('users').insert([payload]).select();
+      if (res.error) {
+        // Thử lại với bộ cột cơ bản nếu bảng trên Supabase chưa có một số cột mở rộng
+        const minimalPayload = {
+          id: userObj.id,
+          name: userObj.name,
+          username: userObj.username,
+          password: userObj.password,
+          roleLabel: userObj.roleLabel || userObj.group || 'user'
+        };
+        const fallbackRes = await sb.from('users').insert([minimalPayload]).select();
+        if (!fallbackRes.error) {
+          return { ok: true, data: fallbackRes.data };
+        }
+        return { ok: false, errorMessage: res.error.message || fallbackRes.error.message };
+      }
+
+      return { ok: true, data: res.data };
+    }
+
     async function handleLoginSubmit(e) {
       e.preventDefault();
       const identifier = document.getElementById('login-identifier').value.trim();
@@ -1112,12 +1157,33 @@
 
       await syncUsersFromSupabase();
 
-      const found = db.users.find(
-        u => u.username.toLowerCase() === identifier.toLowerCase() && u.password === password
+      let found = db.users.find(
+        u => String(u.username || '').trim().toLowerCase() === identifier.toLowerCase() && String(u.password || '') === password
       );
 
+      // Truy vấn trực tiếp trên Supabase theo username nếu chưa có trong danh sách
+      if (!found && window.smartdormSupabase) {
+        try {
+          const { data, error } = await window.smartdormSupabase
+            .from('users')
+            .select('*')
+            .ilike('username', identifier);
+          if (!error && Array.isArray(data) && data.length > 0) {
+            const matchedRow = data.find(r => String(r.password || '') === password);
+            if (matchedRow) {
+              found = normalizeSupabaseUserRow(matchedRow);
+              if (!db.users.some(u => String(u.id) === String(found.id))) {
+                db.users.push(found);
+              }
+            }
+          }
+        } catch (qErr) {
+          console.warn('Lỗi truy vấn đăng nhập trực tiếp:', qErr);
+        }
+      }
+
       if (!found) {
-        showToast('Không tìm thấy tài khoản hoặc mật khẩu chưa đúng. Hãy đăng ký tài khoản mới trước.', 'error');
+        showToast('Không tìm thấy tài khoản hoặc mật khẩu chưa đúng trên hệ thống. Hãy kiểm tra tên đăng nhập/mật khẩu hoặc đăng ký mới.', 'error');
         return;
       }
 
@@ -1165,14 +1231,11 @@
         approved: true
       };
 
-      const sb = window.smartdormSupabase;
-      if (sb) {
-        const { error } = await sb.from('users').insert([newUser]);
-        if (error) {
-          console.error('Lỗi lưu tài khoản lên Supabase:', error.message);
-          showToast('Không lưu được tài khoản lên Supabase: ' + error.message, 'error');
-          return;
-        }
+      const insRes = await insertUserToSupabase(newUser);
+      if (!insRes.ok) {
+        console.error('Lỗi lưu tài khoản lên Supabase:', insRes.errorMessage);
+        showToast('Không lưu được tài khoản lên Supabase (kiểm tra bảng users & quyền RLS): ' + insRes.errorMessage, 'error');
+        return;
       }
 
       db.users.push(newUser);
@@ -1191,22 +1254,42 @@
       const username = document.getElementById('reg-st-user').value.trim();
       const password = document.getElementById('reg-st-pass').value;
       const role = document.getElementById('reg-st-role').value;
-      const code = document.getElementById('reg-st-code').value.trim();
+      const codeInput = document.getElementById('reg-st-code').value.trim();
 
-      if (!isValidStaffCode(code)) {
-        showToast('Mã xác thực nội bộ không hợp lệ. Vui lòng kiểm tra lại mã do nhà trường cấp.', 'error');
+      if (!name || !username || !password) {
+        showToast('Vui lòng nhập đầy đủ Họ tên, Tên đăng nhập/SĐT và Mật khẩu.', 'warning');
+        return;
+      }
+
+      if (!isValidStaffCode(codeInput)) {
+        showToast('Mã xác thực nội bộ chưa đúng. Hãy thử lại hoặc kiểm tra mã nội bộ của trường.', 'error');
         return;
       }
 
       await syncUsersFromSupabase();
 
-      if (db.users.some(u => u.username.toLowerCase() === username.toLowerCase())) {
-        showToast('Tên đăng nhập hoặc SĐT này đã tồn tại.', 'warning');
+      const duplicated = db.users.some(
+        u => String(u.username || '').trim().toLowerCase() === username.toLowerCase()
+      );
+      if (duplicated) {
+        showToast('Tên đăng nhập hoặc SĐT này đã tồn tại trên hệ thống.', 'warning');
         return;
       }
 
-      const scopeClass = (document.getElementById('reg-st-class')?.value || '').trim();
-      const scopeZone = (document.getElementById('reg-st-zone')?.value || '').trim();
+      const rawClass = (document.getElementById('reg-st-class')?.value || '').trim();
+      const rawZone = (document.getElementById('reg-st-zone')?.value || '').trim();
+
+      if (role === 'gvcn' && !rawClass) {
+        showToast('Vui lòng nhập lớp chủ nhiệm (VD: 11A1 hoặc 11B2).', 'warning');
+        return;
+      }
+      if (role === 'quannhiem' && !rawZone) {
+        showToast('Vui lòng nhập khu nội trú phụ trách (VD: Khu A).', 'warning');
+        return;
+      }
+
+      const scopeClass = rawClass ? rawClass.toUpperCase() : null;
+      const scopeZone = rawZone || null;
 
       const roleMeta = {
         gvcn: { group: 'teacher', subRole: 'gvcn', label: `Giáo viên chủ nhiệm (${scopeClass})`, scopeClass },
@@ -1218,7 +1301,7 @@
         bgh: { group: 'management', subRole: 'bgh', label: 'Ban Giám hiệu' }
       };
 
-      const meta = roleMeta[role];
+      const meta = roleMeta[role] || roleMeta.gvcn;
       const newStaff = {
         id: role + '_' + Date.now() + '_' + Math.random().toString(36).slice(2, 5),
         name,
@@ -1232,19 +1315,16 @@
         approved: true
       };
 
-      const sb = window.smartdormSupabase;
-      if (sb) {
-        const { error } = await sb.from('users').insert([newStaff]);
-        if (error) {
-          console.error('Lỗi lưu tài khoản cán bộ/GV lên Supabase:', error.message);
-          showToast('Không lưu được tài khoản lên Supabase: ' + error.message, 'error');
-          return;
-        }
+      const insRes = await insertUserToSupabase(newStaff);
+      if (!insRes.ok) {
+        console.error('Lỗi lưu tài khoản cán bộ/GV lên Supabase:', insRes.errorMessage);
+        showToast('Không lưu được tài khoản lên Supabase: ' + insRes.errorMessage, 'error');
+        return;
       }
 
       db.users.push(newStaff);
       db.currentUserId = newStaff.id;
-      addAuditLog(`${name} (${meta.label})`, 'Xác thực mã nội bộ & kích hoạt tài khoản', 'Phân quyền');
+      addAuditLog(`${name} (${meta.label})`, 'Đăng ký & kích hoạt tài khoản giáo viên/cán bộ', 'Phân quyền');
       saveDatabase(db, true, true);
       showToast(`Đã kích hoạt tài khoản ${meta.label}!`, 'success');
       renderApp();
