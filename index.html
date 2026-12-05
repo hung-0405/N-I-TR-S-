@@ -151,7 +151,7 @@
             </span>
           </div>
           <p class="text-xs text-indigo-100/90 truncate">
-            Trường PT DTNT TP Huế • Thời tiết hôm nay: Mưa lạnh nhẹ, độ ẩm cao (21°C)
+            Trường PT DTNT TP Huế
           </p>
         </div>
       </div>
@@ -359,25 +359,47 @@
       99: ["Dông mạnh", "ph-cloud-lightning"]
     };
 
+    async function reverseGeocodePlace(lat, lon) {
+      try {
+        const geoUrl = `https://geocoding-api.open-meteo.com/v1/reverse?latitude=${encodeURIComponent(lat)}&longitude=${encodeURIComponent(lon)}&language=vi&count=1`;
+        const res = await fetch(geoUrl);
+        if (!res.ok) return null;
+        const data = await res.json();
+        const item = data?.results?.[0];
+        if (!item) return null;
+        const parts = [item.name, item.admin2, item.admin1].filter(Boolean);
+        return parts.length ? parts.join(', ') : null;
+      } catch {
+        return null;
+      }
+    }
+
     function mountWeatherWidget() {
       const root = document.getElementById("app-root");
+      if (!root) return;
 
-      if (
-        !root ||
-        !getCurrentUser() ||
-        document.getElementById("smartdorm-weather")
-      ) return;
+      const existing = document.getElementById("smartdorm-weather");
+      const isLoggedIn = Boolean(getCurrentUser());
 
-      root.insertAdjacentHTML("afterbegin", `
+      if (existing) {
+        if (isLoggedIn) {
+          root.prepend(existing);
+        } else {
+          root.append(existing);
+        }
+        return;
+      }
+
+      const sectionHtml = `
         <section id="smartdorm-weather"
-          class="mb-5 rounded-3xl border border-sky-100
+          class="${isLoggedIn ? 'mb-5' : 'mt-5 max-w-xl mx-auto'} rounded-3xl border border-sky-100
           bg-gradient-to-br from-sky-50 via-white to-indigo-50
           p-4 sm:p-5 shadow-sm">
 
           <div class="flex justify-between items-center gap-3">
             <div>
               <div class="text-xs font-bold uppercase text-sky-700">
-                <i class="ph ph-cloud-sun"></i> Thời tiết SmartDorm
+                <i class="ph ph-cloud-sun"></i> Thời tiết theo vị trí của bạn
               </div>
               <h3 id="weather-place"
                 class="mt-1 text-base font-extrabold text-slate-900">
@@ -391,7 +413,7 @@
 
             <button onclick="refreshSmartDormWeather()"
               class="rounded-xl border border-sky-200 bg-white
-              px-3 py-2 text-xs font-bold text-sky-700">
+              px-3 py-2 text-xs font-bold text-sky-700 hover:bg-sky-50 transition">
               <i class="ph ph-arrows-clockwise"></i> Cập nhật
             </button>
           </div>
@@ -444,7 +466,13 @@
             Vị trí chỉ dùng để tra cứu thời tiết.
           </p>
         </section>
-      `);
+      `;
+
+      if (isLoggedIn) {
+        root.insertAdjacentHTML("afterbegin", sectionHtml);
+      } else {
+        root.insertAdjacentHTML("beforeend", sectionHtml);
+      }
 
       refreshSmartDormWeather();
     }
@@ -538,11 +566,13 @@
       navigator.geolocation.getCurrentPosition(
         async position => {
           try {
-            await loadWeather(
-              position.coords.latitude,
-              position.coords.longitude,
-              "Thời tiết tại vị trí hiện tại"
-            );
+            const lat = position.coords.latitude;
+            const lon = position.coords.longitude;
+            const resolvedName = await reverseGeocodePlace(lat, lon);
+            const displayPlace = resolvedName
+              ? `${resolvedName} (${lat.toFixed(2)}, ${lon.toFixed(2)})`
+              : `Vị trí của bạn (${lat.toFixed(2)}, ${lon.toFixed(2)})`;
+            await loadWeather(lat, lon, displayPlace);
           } catch (error) {
             await useHueFallback();
           }
@@ -762,6 +792,7 @@
         logoutBtn.classList.add('hidden');
         mobileNav.classList.add('hidden');
         renderAuthScreen();
+        mountWeatherWidget();
         return;
       }
 
@@ -981,10 +1012,7 @@
 
                     <div>
                       <label class="block text-xs font-bold text-slate-700 mb-1">Mã xác thực nội bộ</label>
-                      <input id="reg-st-code" type="text" required placeholder="VD: SMARTDORM-HUE hoặc GV-DTNTHUE" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm outline-none focus:ring-2 focus:ring-indigo-500" />
-                      <p class="text-[11px] text-slate-500 mt-1">
-                        Mã xác thực hợp lệ: <code class="font-bold text-indigo-700">SMARTDORM-HUE</code>, <code class="font-bold text-indigo-700">GV-DTNTHUE</code>, <code class="font-bold text-indigo-700">BGH-DTNTHUE</code>, <code class="font-bold text-indigo-700">NOITRU-HUE</code>
-                      </p>
+                      <input id="reg-st-code" type="text" required placeholder="Nhập mã xác thực nội bộ" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm outline-none focus:ring-2 focus:ring-indigo-500" />
                     </div>
 
                     <button type="submit" class="w-full py-3.5 rounded-2xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-sm shadow-md shadow-indigo-600/20 transition">
