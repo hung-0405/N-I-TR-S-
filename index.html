@@ -981,7 +981,10 @@
 
                     <div>
                       <label class="block text-xs font-bold text-slate-700 mb-1">Mã xác thực nội bộ</label>
-                      <input id="reg-st-code" type="text" required placeholder="Nhập mã xác thực nội bộ" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm outline-none focus:ring-2 focus:ring-indigo-500" />
+                      <input id="reg-st-code" type="text" required placeholder="VD: SMARTDORM-HUE hoặc GV-DTNTHUE" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm outline-none focus:ring-2 focus:ring-indigo-500" />
+                      <p class="text-[11px] text-slate-500 mt-1">
+                        Mã xác thực hợp lệ: <code class="font-bold text-indigo-700">SMARTDORM-HUE</code>, <code class="font-bold text-indigo-700">GV-DTNTHUE</code>, <code class="font-bold text-indigo-700">BGH-DTNTHUE</code>, <code class="font-bold text-indigo-700">NOITRU-HUE</code>
+                      </p>
                     </div>
 
                     <button type="submit" class="w-full py-3.5 rounded-2xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-sm shadow-md shadow-indigo-600/20 transition">
@@ -1030,22 +1033,69 @@
       return INTERNAL_STAFF_CODES.some(validCode => validCode.toUpperCase() === cleaned);
     }
 
+    function inferRoleFromLabelOrRow(row, rawGroup, rawSubRole, scopeClass, scopeZone, roleLabel) {
+      const lbl = String(roleLabel || '').toLowerCase();
+      let group = rawGroup || null;
+      let subRole = rawSubRole || null;
+      let cls = scopeClass || null;
+      let zone = scopeZone || null;
+
+      if (!subRole) {
+        if (lbl.includes('chủ nhiệm') || lbl.includes('gvcn')) {
+          subRole = 'gvcn';
+          if (!cls) {
+            const m = String(roleLabel || '').match(/\(([^)]+)\)/);
+            if (m && m[1]) cls = m[1].trim().toUpperCase();
+          }
+        } else if (lbl.includes('quản nhiệm')) {
+          subRole = 'quannhiem';
+          if (!zone) {
+            const m = String(roleLabel || '').match(/\(([^)]+)\)/);
+            if (m && m[1]) zone = m[1].trim();
+          }
+        } else if (lbl.includes('y tế')) {
+          subRole = 'yte';
+        } else if (lbl.includes('tâm lý')) {
+          subRole = 'tamly';
+        } else if (lbl.includes('nhà ăn') || lbl.includes('bếp')) {
+          subRole = 'bepan';
+        } else if (lbl.includes('bảo trì') || lbl.includes('cơ sở vật chất')) {
+          subRole = 'baotri';
+        } else if (lbl.includes('giám hiệu') || lbl.includes('bgh')) {
+          subRole = 'bgh';
+        }
+      }
+
+      if (!group || group === 'student') {
+        if (subRole === 'gvcn' || subRole === 'quannhiem') group = 'teacher';
+        else if (subRole === 'yte' || subRole === 'tamly') group = 'care';
+        else if (subRole === 'bepan' || subRole === 'baotri') group = 'logistics';
+        else if (subRole === 'bgh') group = 'management';
+        else if (lbl.includes('cán bộ') || lbl.includes('giáo viên') || lbl.includes('nhân viên')) group = 'teacher';
+        else if (!group) group = 'student';
+      }
+
+      return { group, subRole, scopeClass: cls, scopeZone: zone };
+    }
+
     function normalizeSupabaseUserRow(row) {
-      const rawGroup = row.group || row.user_group || row.role_group || 'student';
+      const rawGroup = row.group || row.user_group || row.role_group || null;
       const rawSubRole = row.subRole || row.sub_role || row.subrole || null;
       const scopeClass = row.scopeClass || row.scope_class || row.scopeclass || null;
       const scopeZone = row.scopeZone || row.scope_zone || row.scopezone || null;
 
-      let roleLabel = row.roleLabel || row.role_label || row.rolelabel;
+      let roleLabel = row.roleLabel || row.role_label || row.rolelabel || '';
+      const inferred = inferRoleFromLabelOrRow(row, rawGroup, rawSubRole, scopeClass, scopeZone, roleLabel);
+
       if (!roleLabel) {
-        if (rawGroup === 'student') roleLabel = 'Học sinh nội trú';
-        else if (rawSubRole === 'gvcn') roleLabel = `Giáo viên chủ nhiệm (${scopeClass || ''})`;
-        else if (rawSubRole === 'quannhiem') roleLabel = `Giáo viên quản nhiệm (${scopeZone || ''})`;
-        else if (rawSubRole === 'yte') roleLabel = 'Y tế học đường';
-        else if (rawSubRole === 'tamly') roleLabel = 'Tư vấn tâm lý học đường';
-        else if (rawSubRole === 'bepan') roleLabel = 'Nhà ăn nội trú';
-        else if (rawSubRole === 'baotri') roleLabel = 'Cơ sở vật chất / Bảo trì';
-        else if (rawSubRole === 'bgh') roleLabel = 'Ban Giám hiệu';
+        if (inferred.group === 'student') roleLabel = 'Học sinh nội trú';
+        else if (inferred.subRole === 'gvcn') roleLabel = `Giáo viên chủ nhiệm (${inferred.scopeClass || ''})`;
+        else if (inferred.subRole === 'quannhiem') roleLabel = `Giáo viên quản nhiệm (${inferred.scopeZone || ''})`;
+        else if (inferred.subRole === 'yte') roleLabel = 'Y tế học đường';
+        else if (inferred.subRole === 'tamly') roleLabel = 'Tư vấn tâm lý học đường';
+        else if (inferred.subRole === 'bepan') roleLabel = 'Nhà ăn nội trú';
+        else if (inferred.subRole === 'baotri') roleLabel = 'Cơ sở vật chất / Bảo trì';
+        else if (inferred.subRole === 'bgh') roleLabel = 'Ban Giám hiệu';
         else roleLabel = 'Cán bộ / Giáo viên';
       }
 
@@ -1054,16 +1104,16 @@
         name: row.name || row.full_name || row.username || 'Người dùng',
         username: String(row.username || '').trim(),
         password: String(row.password || ''),
-        group: rawGroup,
-        subRole: rawSubRole,
+        group: inferred.group,
+        subRole: inferred.subRole,
         roleLabel,
         khoi: row.khoi || 'Khối 11',
         lop: row.lop || '',
         khu: row.khu || '',
         phong: row.phong || '',
         giuong: row.giuong || '',
-        scopeClass,
-        scopeZone,
+        scopeClass: inferred.scopeClass,
+        scopeZone: inferred.scopeZone,
         isRoomLeader: Boolean(row.isRoomLeader ?? row.is_room_leader ?? row.isroomleader ?? false),
         approved: row.approved !== false
       };
@@ -2869,3 +2919,4 @@
   </script>
 </body>
 </html>
+Đang phân tích
