@@ -24,14 +24,17 @@
         console.log('Đã kết nối Supabase thành công! Số tài khoản:', data?.length || 0);
         if (typeof window.syncUsersFromSupabase === 'function') {
           await window.syncUsersFromSupabase();
-          if (typeof window.renderApp === 'function') {
-            window.renderApp();
-          }
+        }
+        if (typeof window.syncRecordsFromSupabase === 'function') {
+          await window.syncRecordsFromSupabase();
+        }
+        if (typeof window.renderApp === 'function') {
+          window.renderApp();
         }
 
         try {
           supabase
-            .channel('smartdorm-users-sync')
+            .channel('smartdorm-realtime-sync')
             .on('postgres_changes', { event: '*', schema: 'public', table: 'users' }, async () => {
               if (typeof window.syncUsersFromSupabase === 'function') {
                 await window.syncUsersFromSupabase();
@@ -40,14 +43,27 @@
                 }
               }
             })
+            .on('postgres_changes', { event: '*', schema: 'public', table: 'smartdorm_records' }, async () => {
+              if (typeof window.syncRecordsFromSupabase === 'function') {
+                await window.syncRecordsFromSupabase();
+                if (typeof window.renderApp === 'function') {
+                  window.renderApp();
+                }
+              }
+            })
             .subscribe();
         } catch (rtErr) {
-          console.warn('Realtime kênh users chưa bật:', rtErr?.message || rtErr);
+          console.warn('Realtime chưa bật:', rtErr?.message || rtErr);
         }
 
         document.addEventListener('visibilitychange', async () => {
-          if (!document.hidden && typeof window.syncUsersFromSupabase === 'function') {
-            await window.syncUsersFromSupabase();
+          if (!document.hidden) {
+            if (typeof window.syncUsersFromSupabase === 'function') {
+              await window.syncUsersFromSupabase();
+            }
+            if (typeof window.syncRecordsFromSupabase === 'function') {
+              await window.syncRecordsFromSupabase();
+            }
             if (typeof window.renderApp === 'function') {
               window.renderApp();
             }
@@ -666,6 +682,7 @@
         maintenanceTickets: [],
         counselingThreads: [],
         passwordResetRequests: [],
+        announcements: [],
         auditLogs: [],
         snapshots: []
       };
@@ -688,6 +705,7 @@
             return {
               ...createInitialState(),
               ...parsed,
+              announcements: Array.isArray(parsed.announcements) ? parsed.announcements : [],
               currentUserId: deviceUserId,
               rememberedLogin: deviceRemembered
             };
@@ -702,6 +720,94 @@
       saveDatabase(fresh, false, false);
       return fresh;
     }
+
+
+    const RECORD_COLLECTIONS = [
+      'healthCheckins',
+      'porridgeRequests',
+      'mealCuts',
+      'sharingItems',
+      'maintenanceTickets',
+      'counselingThreads',
+      'announcements',
+      'passwordResetRequests'
+    ];
+
+    let cloudRecordsReady = null;
+    let isApplyingCloudRecords = false;
+
+    async function ensureCloudRecordsTable() {
+      const sb = window.smartdormSupabase;
+      if (!sb) return false;
+      const { error } = await sb.from('smartdorm_records').select('id').limit(1);
+      if (error) {
+        if (!cloudRecordsReady) {
+          console.warn('Chưa sẵn sàng bảng smartdorm_records trên Supabase:', error.message);
+        }
+        cloudRecordsReady = false;
+        return false;
+      }
+      cloudRecordsReady = true;
+      return true;
+    }
+
+    async function pushRecordToSupabase(collectionKey, itemObj) {
+      if (!itemObj || !itemObj.id) return;
+      const ready = await ensureCloudRecordsTable();
+      if (!ready) return;
+      const sb = window.smartdormSupabase;
+      const row = {
+        id: String(itemObj.id),
+        collection: collectionKey,
+        payload: itemObj,
+        updated_at: new Date().toISOString()
+      };
+      const { error } = await sb.from('smartdorm_records').upsert([row], { onConflict: 'id' });
+      if (error) {
+        console.warn('Không đẩy được bản ghi lên smartdorm_records:', error.message);
+      }
+    }
+
+    async function syncRecordsFromSupabase() {
+      const ready = await ensureCloudRecordsTable();
+      if (!ready) return;
+      const sb = window.smartdormSupabase;
+      const { data, error } = await sb.from('smartdorm_records').select('id, collection, payload');
+      if (error || !Array.isArray(data)) return;
+
+      isApplyingCloudRecords = true;
+      try {
+        const grouped = {};
+        RECORD_COLLECTIONS.forEach(k => { grouped[k] = []; });
+
+        data.forEach(r => {
+          const col = r.collection;
+          const payload = r.payload && typeof r.payload === 'object' ? r.payload : null;
+          if (col && grouped[col] && payload) {
+            grouped[col].push(payload);
+          }
+        });
+
+        RECORD_COLLECTIONS.forEach(col => {
+          const cloudItems = grouped[col];
+          const localItems = Array.isArray(db[col]) ? db[col] : [];
+          // Hợp nhất bản ghi trên cloud + bản ghi local chưa có trên cloud, ưu tiên bản trên cloud theo id
+          const mergedById = new Map();
+          localItems.forEach(it => {
+            if (it && it.id) mergedById.set(String(it.id), it);
+          });
+          cloudItems.forEach(it => {
+            if (it && it.id) mergedById.set(String(it.id), it);
+          });
+          db[col] = Array.from(mergedById.values());
+        });
+
+        saveDatabase(db, false, false);
+      } finally {
+        isApplyingCloudRecords = false;
+      }
+    }
+    window.syncRecordsFromSupabase = syncRecordsFromSupabase;
 
     function saveDatabase(targetDb = db, recordAutoSnapshot = true, showSyncBadge = true) {
       try {
@@ -723,6 +829,14 @@
           targetDb.snapshots = [snapEntry, ...(targetDb.snapshots || [])].slice(0, 12);
         }
         localStorage.setItem(STORAGE_KEY, JSON.stringify(targetDb));
+        if (!isApplyingCloudRecords && typeof window.smartdormSupabase !== 'undefined' && window.smartdormSupabase) {
+          RECORD_COLLECTIONS.forEach(col => {
+            const list = Array.isArray(targetDb[col]) ? targetDb[col] : [];
+            list.slice(0, 15).forEach(item => {
+              pushRecordToSupabase(col, item);
+            });
+          });
+        }
         if (showSyncBadge) {
           const badge = document.getElementById('header-sync-badge');
           if (badge) {
@@ -2485,6 +2599,190 @@
       renderApp();
     }
 
+
+    function getAnnouncementsForUser(user) {
+      if (!user) return [];
+      const list = Array.isArray(db.announcements) ? db.announcements : [];
+      return list.filter(item => {
+        if (!item) return false;
+        if (item.targetGroup === 'all_staff') return user.group !== 'student';
+        if (item.targetGroup === 'everyone') return true;
+        if (item.targetGroup === 'specific_role') {
+          if (item.targetSubRole === 'gvcn' && user.subRole === 'gvcn') {
+            return !item.targetScope || String(item.targetScope).trim().toLowerCase() === String(user.scopeClass || '').trim().toLowerCase();
+          }
+          if (item.targetSubRole === 'quannhiem' && user.subRole === 'quannhiem') {
+            return !item.targetScope || String(item.targetScope).trim().toLowerCase() === String(user.scopeZone || '').trim().toLowerCase();
+          }
+          return item.targetSubRole === user.subRole;
+        }
+        return false;
+      });
+    }
+
+    function submitStaffAnnouncement(e) {
+      e.preventDefault();
+      const sender = getCurrentUser();
+      if (!sender || sender.group === 'student') {
+        showToast('Chỉ cán bộ, giáo viên hoặc nhân viên mới có quyền gửi thông báo.', 'warning');
+        return;
+      }
+
+      const title = (document.getElementById('ann-title')?.value || '').trim();
+      const body = (document.getElementById('ann-body')?.value || '').trim();
+      const priority = document.getElementById('ann-priority')?.value || 'Bình thường';
+      const targetVal = document.getElementById('ann-target')?.value || 'all_staff';
+      const scopeInput = (document.getElementById('ann-scope')?.value || '').trim();
+
+      if (!title || !body) {
+        showToast('Vui lòng nhập đầy đủ tiêu đề và nội dung thông báo.', 'warning');
+        return;
+      }
+
+      let targetGroup = 'all_staff';
+      let targetSubRole = null;
+      let targetLabel = 'Tất cả GV, Cán bộ & Nhân viên';
+
+      if (targetVal === 'everyone') {
+        targetGroup = 'everyone';
+        targetLabel = 'Toàn hệ thống (GV, Nhân viên & Học sinh)';
+      } else if (targetVal.startsWith('role:')) {
+        targetGroup = 'specific_role';
+        targetSubRole = targetVal.slice(5);
+        const roleNames = {
+          gvcn: 'Giáo viên Chủ nhiệm',
+          quannhiem: 'Giáo viên Quản nhiệm',
+          yte: 'Y tế học đường',
+          tamly: 'Tư vấn tâm lý',
+          bepan: 'Nhà ăn nội trú',
+          baotri: 'Cơ sở vật chất / Bảo trì',
+          bgh: 'Ban Giám hiệu'
+        };
+        const baseName = roleNames[targetSubRole] || targetSubRole;
+        targetLabel = scopeInput ? `${baseName} (${scopeInput})` : baseName;
+      }
+
+      const newAnn = {
+        id: 'ann_' + Date.now() + '_' + Math.random().toString(36).slice(2, 5),
+        senderId: sender.id,
+        senderName: sender.name,
+        senderRole: sender.roleLabel,
+        title,
+        body,
+        priority,
+        targetGroup,
+        targetSubRole,
+        targetScope: scopeInput || null,
+        targetLabel,
+        createdAt: getNowTimeStr()
+      };
+
+      db.announcements = [newAnn, ...(db.announcements || [])];
+      addAuditLog(`${sender.name} (${sender.roleLabel})`, `Gửi thông báo "${title}" tới ${targetLabel}`, 'Thông báo');
+      saveDatabase(db, true, true);
+      showToast('Đã gửi thông báo thành công!', 'success');
+      renderApp();
+    }
+
+    function renderStaffAnnouncementPanel(user) {
+      const inbox = getAnnouncementsForUser(user);
+      const sentByMe = (db.announcements || []).filter(a => a.senderId === user.id);
+
+      return `
+        <section class="bg-white rounded-3xl p-5 border border-slate-200/80 shadow-sm space-y-4">
+          <div class="flex items-center justify-between flex-wrap gap-2">
+            <div>
+              <span class="text-xs font-bold px-2.5 py-0.5 rounded-full bg-indigo-50 text-indigo-700">
+                Thông báo nội bộ • GV & Nhân viên
+              </span>
+              <h3 class="text-base sm:text-lg font-extrabold text-slate-900 mt-1">
+                Gửi & nhận thông báo cho giáo viên, nhân viên nhà trường
+              </h3>
+            </div>
+            <span class="text-xs font-semibold text-slate-500">
+              Hộp thư của bạn: <strong class="text-slate-800">${inbox.length}</strong> tin
+            </span>
+          </div>
+
+          <form onsubmit="submitStaffAnnouncement(event)" class="bg-slate-50/90 border border-slate-200/80 rounded-2xl p-4 space-y-3">
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div>
+                <label class="block text-xs font-bold text-slate-700 mb-1">Đối tượng nhận</label>
+                <select id="ann-target" class="w-full px-3 py-2.5 rounded-xl border border-slate-300 text-sm bg-white outline-none focus:ring-2 focus:ring-indigo-500">
+                  <option value="all_staff">Tất cả GV, Cán bộ & Nhân viên</option>
+                  <option value="role:gvcn">Giáo viên Chủ nhiệm</option>
+                  <option value="role:quannhiem">Giáo viên Quản nhiệm</option>
+                  <option value="role:yte">Y tế học đường</option>
+                  <option value="role:tamly">Tư vấn tâm lý</option>
+                  <option value="role:bepan">Nhà ăn nội trú</option>
+                  <option value="role:baotri">Cơ sở vật chất / Bảo trì</option>
+                  <option value="role:bgh">Ban Giám hiệu</option>
+                  <option value="everyone">Toàn hệ thống (kể cả Học sinh)</option>
+                </select>
+              </div>
+              <div>
+                <label class="block text-xs font-bold text-slate-700 mb-1">Phạm vi lớp/khu (tùy chọn)</label>
+                <input id="ann-scope" type="text" placeholder="VD: 11A1 hoặc Khu A" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm bg-white outline-none focus:ring-2 focus:ring-indigo-500" />
+              </div>
+              <div>
+                <label class="block text-xs font-bold text-slate-700 mb-1">Mức độ</label>
+                <select id="ann-priority" class="w-full px-3 py-2.5 rounded-xl border border-slate-300 text-sm bg-white outline-none focus:ring-2 focus:ring-indigo-500">
+                  <option value="Bình thường">Bình thường</option>
+                  <option value="Quan trọng">Quan trọng</option>
+                  <option value="Khẩn">Khẩn</option>
+                </select>
+              </div>
+            </div>
+
+            <div>
+              <label class="block text-xs font-bold text-slate-700 mb-1">Tiêu đề thông báo</label>
+              <input id="ann-title" type="text" required placeholder="VD: Họp giao ban trực nội trú chiều nay / Chốt danh sách suất ăn" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm bg-white outline-none focus:ring-2 focus:ring-indigo-500" />
+            </div>
+
+            <div>
+              <label class="block text-xs font-bold text-slate-700 mb-1">Nội dung chi tiết</label>
+              <textarea id="ann-body" rows="2" required placeholder="Nhập nội dung cần thông báo tới giáo viên hoặc nhân viên..." class="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-sm bg-white outline-none focus:ring-2 focus:ring-indigo-500"></textarea>
+            </div>
+
+            <button type="submit" class="px-5 py-2.5 rounded-2xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs sm:text-sm font-bold inline-flex items-center gap-2 transition">
+              <i class="ph-bold ph-paper-plane-tilt"></i>
+              <span>Gửi thông báo</span>
+            </button>
+          </form>
+
+          <div class="grid grid-cols-1 lg:grid-cols-2 gap-4 pt-1">
+            <div class="space-y-2">
+              <h4 class="text-xs font-bold uppercase tracking-wider text-slate-500">Thông báo gửi đến bạn (${inbox.length})</h4>
+              ${inbox.length ? inbox.map(a => `
+                <div class="p-3.5 rounded-2xl border ${a.priority === 'Khẩn' ? 'border-rose-200 bg-rose-50/50' : a.priority === 'Quan trọng' ? 'border-amber-200 bg-amber-50/40' : 'border-slate-200 bg-slate-50/70'} text-xs space-y-1">
+                  <div class="flex items-center justify-between gap-2 flex-wrap">
+                    <span class="font-extrabold text-sm text-slate-900">${escapeHtml(a.title)}</span>
+                    <span class="px-2 py-0.5 rounded-full font-bold ${a.priority === 'Khẩn' ? 'bg-rose-100 text-rose-800' : a.priority === 'Quan trọng' ? 'bg-amber-100 text-amber-800' : 'bg-indigo-100 text-indigo-800'}">${escapeHtml(a.priority)}</span>
+                  </div>
+                  <p class="text-slate-700 leading-relaxed">${escapeHtml(a.body)}</p>
+                  <p class="text-[11px] text-slate-500">Từ: <strong>${escapeHtml(a.senderName)}</strong> (${escapeHtml(a.senderRole)}) • ${escapeHtml(a.createdAt)}</p>
+                </div>
+              `).join('') : '<p class="text-xs text-slate-500">Chưa có thông báo nào gửi đến bạn.</p>'}
+            </div>
+
+            <div class="space-y-2">
+              <h4 class="text-xs font-bold uppercase tracking-wider text-slate-500">Thông báo bạn đã gửi (${sentByMe.length})</h4>
+              ${sentByMe.length ? sentByMe.map(a => `
+                <div class="p-3.5 rounded-2xl border border-slate-200 bg-white text-xs space-y-1">
+                  <div class="flex items-center justify-between gap-2">
+                    <span class="font-bold text-slate-900">${escapeHtml(a.title)}</span>
+                    <span class="px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 font-semibold">${escapeHtml(a.targetLabel)}</span>
+                  </div>
+                  <p class="text-slate-600">${escapeHtml(a.body)}</p>
+                  <p class="text-[11px] text-slate-400">${escapeHtml(a.createdAt)}</p>
+                </div>
+              `).join('') : '<p class="text-xs text-slate-500">Bạn chưa gửi thông báo nào.</p>'}
+            </div>
+          </div>
+        </section>
+      `;
+    }
+
     function renderTeacherPortal(user) {
       const root = document.getElementById('app-root');
 
@@ -2537,6 +2835,7 @@
                 `).join('') : '<p class="text-xs text-slate-500">Chưa có đơn xin cắt cơm nào.</p>'}
               </div>
             </div>
+            ${renderStaffAnnouncementPanel(user)}
           </div>
         `;
         return;
@@ -2604,6 +2903,7 @@
                 </div>
               `).join('') : '<p class="text-xs text-slate-500">Chưa có check-in nào trong khu này.</p>'}
             </div>
+            ${renderStaffAnnouncementPanel(user)}
           </div>
         </div>
       `;
@@ -2687,6 +2987,7 @@
                 `).join('') : '<p class="text-xs text-slate-500">Chưa có đăng ký suất cháo nào.</p>'}
               </div>
             </div>
+            ${renderStaffAnnouncementPanel(user)}
           </div>
         `;
         return;
@@ -2698,6 +2999,8 @@
             <span class="text-xs font-bold px-2.5 py-0.5 rounded-full bg-teal-50 text-teal-700">Tư vấn tâm lý học đường</span>
             <h2 class="text-xl font-extrabold text-slate-900 mt-1">Xin chào, ${escapeHtml(user.name)}</h2>
           </div>
+
+          ${renderStaffAnnouncementPanel(user)}
 
           <div class="space-y-3">
             ${db.counselingThreads.length ? db.counselingThreads.map(th => {
@@ -2808,6 +3111,7 @@
                 `).join('') : '<p class="text-xs text-slate-500">Chưa có đơn cắt cơm nào đã được GVCN xác nhận.</p>'}
               </div>
             </div>
+            ${renderStaffAnnouncementPanel(user)}
           </div>
         `;
         return;
@@ -2819,6 +3123,8 @@
             <span class="text-xs font-bold px-2.5 py-0.5 rounded-full bg-indigo-50 text-indigo-700">Cơ sở vật chất / Bảo trì</span>
             <h2 class="text-xl font-extrabold text-slate-900 mt-1">Xin chào, ${escapeHtml(user.name)}</h2>
           </div>
+
+          ${renderStaffAnnouncementPanel(user)}
 
           <div class="space-y-3">
             ${db.maintenanceTickets.length ? db.maintenanceTickets.map(tk => `
@@ -2907,6 +3213,8 @@
               <p class="text-2xl font-extrabold text-rose-700 mt-1">${activeRepairs}</p>
             </div>
           </div>
+
+          ${renderStaffAnnouncementPanel(user)}
 
           <div class="bg-white rounded-3xl p-5 border border-slate-200/80 space-y-2.5">
             <h3 class="font-extrabold text-base text-slate-900">Tiến độ sửa chữa phòng ở</h3>
