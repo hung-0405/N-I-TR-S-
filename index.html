@@ -43,7 +43,27 @@
                 }
               }
             })
-            .on('postgres_changes', { event: '*', schema: 'public', table: 'smartdorm_records' }, async () => {
+            .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'smartdorm_records' }, async (payload) => {
+              if (typeof window.syncRecordsFromSupabase === 'function') {
+                await window.syncRecordsFromSupabase();
+              }
+              const rec = payload?.new;
+              if (rec && rec.collection === 'announcements' && rec.payload && typeof window.notifyIncomingAnnouncement === 'function') {
+                window.notifyIncomingAnnouncement(rec.payload);
+              }
+              if (typeof window.renderApp === 'function') {
+                window.renderApp();
+              }
+            })
+            .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'smartdorm_records' }, async () => {
+              if (typeof window.syncRecordsFromSupabase === 'function') {
+                await window.syncRecordsFromSupabase();
+                if (typeof window.renderApp === 'function') {
+                  window.renderApp();
+                }
+              }
+            })
+            .on('postgres_changes', { event: 'DELETE', schema: 'public', table: 'smartdorm_records' }, async () => {
               if (typeof window.syncRecordsFromSupabase === 'function') {
                 await window.syncRecordsFromSupabase();
                 if (typeof window.renderApp === 'function') {
@@ -262,15 +282,28 @@
           <div class="text-xs text-teal-950 space-y-0.5">
             <p class="font-bold flex items-center gap-1.5">
               <i class="ph-fill ph-shield-check text-teal-600 text-base"></i>
-              Cơ chế bảo vệ chống mất mát & lộ lọt dữ liệu đang bật
+              Tự động sao lưu tại máy người đăng nhập & đồng bộ dữ liệu
             </p>
-            <p class="text-teal-800">Tự động sao lưu khi có thay đổi • Lưu lịch sử trạng thái thay vì xóa trắng • Khóa dữ liệu nhạy cảm theo vai trò.</p>
+            <p class="text-teal-800">Mỗi khi có thay đổi, hệ thống tự lưu bản sao lưu riêng tại máy của tài khoản đang đăng nhập và hỗ trợ tải/khôi phục file .json.</p>
           </div>
-          <button onclick="createManualSnapshot()" class="px-3.5 py-2 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-xs font-semibold inline-flex items-center gap-1.5 shadow-sm shrink-0">
-            <i class="ph-bold ph-camera-plus"></i>
-            Tạo bản sao lưu ngay
-          </button>
+          <div class="flex flex-wrap items-center gap-2 shrink-0">
+            <button onclick="createManualSnapshot()" class="px-3.5 py-2 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-xs font-semibold inline-flex items-center gap-1.5 shadow-sm">
+              <i class="ph-bold ph-camera-plus"></i>
+              Sao lưu ngay trên máy
+            </button>
+            <button onclick="exportUserDeviceBackupFile()" class="px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold inline-flex items-center gap-1.5 shadow-sm">
+              <i class="ph-bold ph-download-simple"></i>
+              Tải file sao lưu (.json)
+            </button>
+            <label class="px-3.5 py-2 rounded-xl bg-white hover:bg-slate-50 text-slate-800 border border-slate-300 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer">
+              <i class="ph-bold ph-upload-simple"></i>
+              <span>Khôi phục từ file</span>
+              <input type="file" accept=".json,application/json" onchange="importUserDeviceBackupFile(event)" class="hidden" />
+            </label>
+          </div>
         </div>
+
+        <div id="user-device-backup-card" class="rounded-2xl border border-indigo-200/80 bg-indigo-50/50 p-3.5 text-xs"></div>
 
         <div>
           <h4 class="text-xs font-bold uppercase tracking-wider text-slate-500 mb-2.5">Các bản chụp sao lưu (Snapshots) có thể khôi phục</h4>
@@ -681,6 +714,7 @@
         sharingItems: [],
         maintenanceTickets: [],
         counselingThreads: [],
+        selfStudyLeaves: [],
         passwordResetRequests: [],
         announcements: [],
         auditLogs: [],
@@ -726,6 +760,7 @@
       'healthCheckins',
       'porridgeRequests',
       'mealCuts',
+      'selfStudyLeaves',
       'sharingItems',
       'maintenanceTickets',
       'counselingThreads',
@@ -790,6 +825,10 @@
 
         RECORD_COLLECTIONS.forEach(col => {
           const cloudItems = grouped[col];
+          if (col === 'announcements') {
+            db.announcements = cloudItems.slice().sort((a, b) => String(b.id || '').localeCompare(String(a.id || '')));
+            return;
+          }
           const localItems = Array.isArray(db[col]) ? db[col] : [];
           // Hợp nhất bản ghi trên cloud + bản ghi local chưa có trên cloud, ưu tiên bản trên cloud theo id
           const mergedById = new Map();
@@ -818,6 +857,7 @@
         if (recordAutoSnapshot) {
           const snapshotPayload = {
             ...targetDb,
+            announcements: [],
             snapshots: []
           };
           const snapEntry = {
@@ -828,11 +868,16 @@
           };
           targetDb.snapshots = [snapEntry, ...(targetDb.snapshots || [])].slice(0, 12);
         }
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(targetDb));
+        const localCopy = {
+          ...targetDb,
+          announcements: []
+        };
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(localCopy));
+        saveLoggedInUserDeviceBackup(localCopy);
         if (!isApplyingCloudRecords && typeof window.smartdormSupabase !== 'undefined' && window.smartdormSupabase) {
           RECORD_COLLECTIONS.forEach(col => {
             const list = Array.isArray(targetDb[col]) ? targetDb[col] : [];
-            list.slice(0, 15).forEach(item => {
+            list.slice(0, 20).forEach(item => {
               pushRecordToSupabase(col, item);
             });
           });
@@ -851,6 +896,131 @@
       } catch (err) {
         showToast('Không thể ghi vào bộ nhớ trình duyệt; dữ liệu vẫn giữ trên phiên hiện tại.', 'warning');
       }
+    }
+
+
+    function getUserDeviceBackupKey(userId) {
+      return `smartdorm_device_backup_${String(userId || 'guest')}`;
+    }
+
+    function saveLoggedInUserDeviceBackup(targetDb = db) {
+      try {
+        const uid = targetDb?.currentUserId;
+        if (!uid) return null;
+        const userObj = (targetDb.users || []).find(u => u.id === uid);
+        if (!userObj) return null;
+        const backupPack = {
+          savedAt: getNowTimeStr(),
+          savedAtIso: new Date().toISOString(),
+          deviceUserId: uid,
+          user: userObj,
+          records: {
+            healthCheckins: (targetDb.healthCheckins || []).filter(x => x.studentId === uid || x.lop === userObj.scopeClass || x.khu === userObj.scopeZone || userObj.group === 'care' || userObj.group === 'management'),
+            porridgeRequests: (targetDb.porridgeRequests || []).filter(x => x.studentId === uid || userObj.group === 'care' || userObj.subRole === 'bepan' || userObj.group === 'management'),
+            mealCuts: (targetDb.mealCuts || []).filter(x => x.studentId === uid || x.lop === userObj.scopeClass || userObj.subRole === 'bepan' || userObj.group === 'management'),
+            sharingItems: (targetDb.sharingItems || []).filter(x => x.ownerId === uid || (x.khu === userObj.khu && x.phong === userObj.phong)),
+            maintenanceTickets: (targetDb.maintenanceTickets || []).filter(x => x.reporterId === uid || x.khu === userObj.scopeZone || userObj.subRole === 'baotri' || userObj.group === 'management'),
+            counselingThreads: (targetDb.counselingThreads || []).filter(x => x.studentId === uid || userObj.subRole === 'tamly'),
+            selfStudyLeaves: (targetDb.selfStudyLeaves || []).filter(x => x.studentId === uid || x.lop === userObj.scopeClass || x.khu === userObj.scopeZone || userObj.group === 'management'),
+            announcements: []
+          },
+          fullState: {
+            ...targetDb,
+            snapshots: []
+          }
+        };
+        localStorage.setItem(getUserDeviceBackupKey(uid), JSON.stringify(backupPack));
+        return backupPack;
+      } catch (err) {
+        console.warn('Không lưu được bản sao lưu riêng tại máy người đăng nhập:', err);
+        return null;
+      }
+    }
+
+    function getLoggedInUserDeviceBackup() {
+      const u = getCurrentUser();
+      if (!u) return null;
+      try {
+        const raw = localStorage.getItem(getUserDeviceBackupKey(u.id));
+        if (!raw) return null;
+        return JSON.parse(raw);
+      } catch {
+        return null;
+      }
+    }
+
+    function restoreFromLoggedInUserDeviceBackup() {
+      const pack = getLoggedInUserDeviceBackup();
+      if (!pack || !pack.fullState) {
+        showToast('Chưa có bản sao lưu trên máy cho tài khoản hiện tại.', 'warning');
+        return;
+      }
+      try {
+        const restored = { ...pack.fullState, currentUserId: db.currentUserId, snapshots: db.snapshots || [] };
+        db = restored;
+        addAuditLog('Khôi phục tại máy', `Khôi phục dữ liệu từ bản sao lưu trên máy (${pack.savedAt})`, 'Sao lưu thiết bị');
+        saveDatabase(db, false, true);
+        renderBackupModalContent();
+        renderApp();
+        showToast('Đã khôi phục dữ liệu từ bản sao lưu trên máy của bạn!', 'success');
+      } catch (err) {
+        showToast('Không thể khôi phục bản sao lưu trên máy.', 'error');
+      }
+    }
+
+    function exportUserDeviceBackupFile() {
+      const u = getCurrentUser();
+      const pack = saveLoggedInUserDeviceBackup(db) || {
+        savedAt: getNowTimeStr(),
+        user: u || null,
+        fullState: { ...db, snapshots: [] }
+      };
+      const safeName = String(u?.username || u?.name || 'nguoi-dung').replace(/[^a-zA-Z0-9_-]+/g, '_');
+      const blob = new Blob([JSON.stringify(pack, null, 2)], { type: 'application/json;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `noi-tru-so-sao-luu-${safeName}-${new Date().toISOString().slice(0, 10)}.json`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+      addAuditLog(u?.name || 'Người dùng', 'Tải file sao lưu (.json) về máy cá nhân', 'Sao lưu thiết bị');
+      saveDatabase(db, false, true);
+      showToast('Đã tải file sao lưu về máy của bạn!', 'success');
+    }
+
+    function importUserDeviceBackupFile(event) {
+      const file = event?.target?.files?.[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        try {
+          const parsed = JSON.parse(String(reader.result || ''));
+          const candidateState = parsed?.fullState || parsed;
+          if (!candidateState || !Array.isArray(candidateState.users)) {
+            showToast('File sao lưu không đúng định dạng NỘI TRÚ SỐ.', 'error');
+            return;
+          }
+          const keepUserId = db.currentUserId || candidateState.currentUserId || null;
+          db = {
+            ...createInitialState(),
+            ...candidateState,
+            currentUserId: keepUserId,
+            snapshots: db.snapshots || []
+          };
+          addAuditLog('Nhập file sao lưu', `Khôi phục dữ liệu từ file "${file.name}"`, 'Sao lưu thiết bị');
+          saveDatabase(db, true, true);
+          renderBackupModalContent();
+          renderApp();
+          showToast('Đã nhập và khôi phục dữ liệu từ file trên máy!', 'success');
+        } catch (err) {
+          showToast('Không đọc được file sao lưu đã chọn.', 'error');
+        } finally {
+          event.target.value = '';
+        }
+      };
+      reader.readAsText(file, 'utf-8');
     }
 
     function addAuditLog(actor, action, category = 'Hệ thống') {
@@ -1786,6 +1956,27 @@
             </div>
           </button>
 
+          <button onclick="openStudentModule('self_study_leave')" class="card-hover text-left bg-white rounded-3xl p-5 border border-slate-200/80 hover:border-sky-400 flex flex-col justify-between gap-4">
+            <div class="flex items-start justify-between gap-3">
+              <div class="w-12 h-12 rounded-2xl bg-sky-50 text-sky-700 flex items-center justify-center border border-sky-200/60">
+                <i class="ph-duotone ph-book-open-user text-2xl"></i>
+              </div>
+              <span class="text-xs font-bold px-2.5 py-1 rounded-full bg-sky-50 text-sky-800">
+                ${(db.selfStudyLeaves || []).filter(l => l.studentId === user.id).length} đơn nghỉ
+              </span>
+            </div>
+            <div>
+              <h3 class="font-extrabold text-base text-slate-900">Xin nghỉ tự quản</h3>
+              <p class="text-xs text-slate-600 mt-1 leading-relaxed">
+                Gửi đơn xin nghỉ giờ tự quản buổi tối/cuối tuần và theo dõi trạng thái duyệt của GVCN.
+              </p>
+            </div>
+            <div class="flex items-center justify-between text-xs font-bold text-sky-700 pt-2 border-t border-slate-100">
+              <span>Tạo đơn & xem trạng thái duyệt</span>
+              <i class="ph-bold ph-arrow-right"></i>
+            </div>
+          </button>
+
           <button onclick="openStudentModule('sharing')" class="card-hover text-left bg-white rounded-3xl p-5 border border-slate-200/80 hover:border-teal-400 flex flex-col justify-between gap-4">
             <div class="flex items-start justify-between gap-3">
               <div class="w-12 h-12 rounded-2xl bg-teal-50 text-teal-700 flex items-center justify-center border border-teal-200/60">
@@ -1830,7 +2021,31 @@
         </section>
       `;
 
-      const layer3 = `
+      const publicAnnouncements = (db.announcements || []).filter(a => a && a.targetGroup === 'everyone');
+      const studentAnnSection = publicAnnouncements.length ? `
+        <section class="bg-white rounded-3xl p-4 sm:p-5 border border-indigo-200/80 shadow-sm mb-4 space-y-2.5">
+          <div class="flex items-center justify-between">
+            <h3 class="text-sm font-extrabold text-indigo-950 flex items-center gap-1.5">
+              <i class="ph-fill ph-megaphone text-indigo-600 text-base"></i>
+              Thông báo từ nhà trường (${publicAnnouncements.length})
+            </h3>
+          </div>
+          <div class="space-y-2">
+            ${publicAnnouncements.slice(0, 3).map(a => `
+              <div class="p-3 rounded-2xl bg-indigo-50/60 border border-indigo-100 text-xs space-y-1">
+                <div class="flex items-center justify-between gap-2">
+                  <span class="font-bold text-slate-900">${escapeHtml(a.title)}</span>
+                  <span class="px-2 py-0.5 rounded-full font-bold ${a.priority === 'Khẩn' ? 'bg-rose-100 text-rose-800' : 'bg-white text-indigo-700'}">${escapeHtml(a.priority)}</span>
+                </div>
+                <p class="text-slate-700">${escapeHtml(a.body)}</p>
+                <p class="text-[11px] text-slate-500">${escapeHtml(a.senderName)} (${escapeHtml(a.senderRole)}) • ${escapeHtml(a.createdAt)}</p>
+              </div>
+            `).join('')}
+          </div>
+        </section>
+      ` : '';
+
+      const layer3 = studentAnnSection + `
         <section class="bg-gradient-to-r from-indigo-950 via-indigo-900 to-teal-900 text-white rounded-3xl p-5 shadow-md">
           <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div class="space-y-1">
@@ -2225,6 +2440,77 @@
           </div>
         `;
       }
+
+      if (mod === 'self_study_leave') {
+        const myLeaves = (db.selfStudyLeaves || []).filter(l => l.studentId === user.id);
+        const todayIso = new Date().toISOString().slice(0, 10);
+
+        return backBtn + `
+          <div class="bg-white rounded-3xl p-5 border border-slate-200/80 shadow-sm space-y-5">
+            <div>
+              <span class="text-xs font-bold px-2.5 py-0.5 rounded-full bg-sky-50 text-sky-700">
+                Giờ tự quản nội trú
+              </span>
+              <h3 class="text-lg font-extrabold text-slate-900 mt-1">Xin nghỉ tự quản</h3>
+              <p class="text-xs text-slate-500">
+                Tự động gắn: <strong>${escapeHtml(user.lop)} • ${escapeHtml(user.khu)} – Phòng ${escapeHtml(user.phong)} – Giường ${escapeHtml(user.giuong)}</strong>. Đơn sẽ gửi tới GVCN lớp chủ nhiệm xét duyệt.
+              </p>
+            </div>
+
+            <form onsubmit="submitSelfStudyLeave(event)" class="space-y-3.5">
+              <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div>
+                  <label class="block text-xs font-bold text-slate-700 mb-1">Ngày xin nghỉ</label>
+                  <input id="ssl-date" type="date" required value="${todayIso}" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm outline-none focus:ring-2 focus:ring-sky-500" />
+                </div>
+                <div>
+                  <label class="block text-xs font-bold text-slate-700 mb-1">Ca / khung giờ tự quản</label>
+                  <select id="ssl-session" class="w-full px-3 py-2.5 rounded-xl border border-slate-300 text-sm bg-white outline-none focus:ring-2 focus:ring-sky-500">
+                    <option value="Tự quản tối (19:00 – 21:00)">Tự quản tối (19:00 – 21:00)</option>
+                    <option value="Tự quản chiều (15:30 – 16:45)">Tự quản chiều (15:30 – 16:45)</option>
+                    <option value="Nghỉ phép về nhà / thăm thân">Nghỉ phép về nhà / thăm thân</option>
+                  </select>
+                </div>
+                <div>
+                  <label class="block text-xs font-bold text-slate-700 mb-1">Nơi lưu trú / địa điểm</label>
+                  <input id="ssl-location" type="text" required placeholder="VD: Phòng y tế / Ở lại phòng / Về gia đình" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm outline-none focus:ring-2 focus:ring-sky-500" />
+                </div>
+              </div>
+
+              <div>
+                <label class="block text-xs font-bold text-slate-700 mb-1">Lý do xin nghỉ tự quản</label>
+                <textarea id="ssl-reason" rows="2" required placeholder="VD: Mệt sau tiết thể dục, cần nghỉ ngơi theo dõi; hoặc có giấy phép gia đình..." class="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-sm outline-none focus:ring-2 focus:ring-sky-500"></textarea>
+              </div>
+
+              <button type="submit" class="px-6 py-3 rounded-2xl bg-sky-600 hover:bg-sky-700 text-white text-sm font-bold shadow-sm transition">
+                Gửi đơn xin nghỉ tự quản
+              </button>
+            </form>
+
+            <div class="pt-3 border-t border-slate-100 space-y-2.5">
+              <h4 class="text-xs font-bold uppercase tracking-wider text-slate-500">Đơn xin nghỉ tự quản của bạn (${myLeaves.length})</h4>
+              ${myLeaves.length ? myLeaves.map(lv => {
+                const badgeClass = lv.status.includes('Đã duyệt')
+                  ? 'bg-emerald-100 text-emerald-800'
+                  : lv.status.includes('Từ chối')
+                    ? 'bg-rose-100 text-rose-800'
+                    : 'bg-amber-100 text-amber-800';
+                return `
+                  <div class="p-4 rounded-2xl bg-slate-50 border border-slate-200/80 text-xs space-y-1.5">
+                    <div class="flex items-center justify-between gap-2 flex-wrap">
+                      <span class="font-bold text-sm text-slate-900">${escapeHtml(lv.leaveDate)} • ${escapeHtml(lv.session)}</span>
+                      <span class="px-2.5 py-1 rounded-full font-bold ${badgeClass}">${escapeHtml(lv.status)}</span>
+                    </div>
+                    <p class="text-slate-700">Địa điểm: <strong>${escapeHtml(lv.location)}</strong> • Lý do: <strong>${escapeHtml(lv.reason)}</strong></p>
+                    ${lv.approverNote ? `<p class="text-sky-800 font-medium">Phản hồi duyệt: ${escapeHtml(lv.approverNote)}</p>` : ''}
+                    <p class="text-[11px] text-slate-400">Gửi lúc: ${escapeHtml(lv.createdAt)}</p>
+                  </div>
+                `;
+              }).join('') : '<p class="text-xs text-slate-500">Bạn chưa gửi đơn xin nghỉ tự quản nào.</p>'}
+            </div>
+          </div>
+        `;
+      }
       return '';
     }
 
@@ -2600,6 +2886,17 @@
     }
 
 
+
+    function notifyIncomingAnnouncement(ann) {
+      const user = getCurrentUser();
+      if (!user || !ann || ann.senderId === user.id) return;
+      const matched = getAnnouncementsForUser(user).some(item => item.id === ann.id);
+      if (matched) {
+        showToast(`Thông báo mới từ ${ann.senderName}: ${ann.title}`, ann.priority === 'Khẩn' ? 'warning' : 'info');
+      }
+    }
+    window.notifyIncomingAnnouncement = notifyIncomingAnnouncement;
+
     function getAnnouncementsForUser(user) {
       if (!user) return [];
       const list = Array.isArray(db.announcements) ? db.announcements : [];
@@ -2620,7 +2917,7 @@
       });
     }
 
-    function submitStaffAnnouncement(e) {
+    async function submitStaffAnnouncement(e) {
       e.preventDefault();
       const sender = getCurrentUser();
       if (!sender || sender.group === 'student') {
@@ -2677,10 +2974,49 @@
         createdAt: getNowTimeStr()
       };
 
-      db.announcements = [newAnn, ...(db.announcements || [])];
-      addAuditLog(`${sender.name} (${sender.roleLabel})`, `Gửi thông báo "${title}" tới ${targetLabel}`, 'Thông báo');
+      const ready = typeof ensureCloudRecordsTable === 'function' ? await ensureCloudRecordsTable() : false;
+      if (!ready || !window.smartdormSupabase) {
+        showToast('Chưa kết nối được Supabase để gửi thông báo sang máy người nhận.', 'error');
+        return;
+      }
+      const { error: sendErr } = await window.smartdormSupabase
+        .from('smartdorm_records')
+        .upsert([{
+          id: String(newAnn.id),
+          collection: 'announcements',
+          payload: newAnn,
+          updated_at: new Date().toISOString()
+        }], { onConflict: 'id' });
+      if (sendErr) {
+        showToast('Gửi thông báo thất bại: ' + sendErr.message, 'error');
+        return;
+      }
+      db.announcements = [newAnn, ...(db.announcements || []).filter(a => a.id !== newAnn.id)];
+      addAuditLog(`${sender.name} (${sender.roleLabel})`, `Gửi trực tiếp thông báo "${title}" tới ${targetLabel}`, 'Thông báo');
+      showToast('Đã gửi thông báo trực tiếp qua Supabase tới máy người nhận (không lưu vào bộ nhớ Chrome)!', 'success');
+      renderApp();
+    }
+
+
+    async function deleteAnnouncement(annId) {
+      const user = getCurrentUser();
+      const target = (db.announcements || []).find(a => a.id === annId);
+      if (!target) return;
+      if (user && user.group !== 'management' && target.senderId !== user.id) {
+        showToast('Bạn chỉ có thể xóa thông báo do chính mình gửi.', 'warning');
+        return;
+      }
+      db.announcements = (db.announcements || []).filter(a => a.id !== annId);
+      if (window.smartdormSupabase) {
+        try {
+          await window.smartdormSupabase.from('smartdorm_records').delete().eq('id', String(annId));
+        } catch (err) {
+          console.warn('Không xóa được thông báo trên Supabase:', err);
+        }
+      }
+      addAuditLog(user?.name || 'Hệ thống', `Xóa thông báo "${target.title}"`, 'Thông báo');
       saveDatabase(db, true, true);
-      showToast('Đã gửi thông báo thành công!', 'success');
+      showToast('Đã xóa thông báo.', 'info');
       renderApp();
     }
 
@@ -2771,7 +3107,12 @@
                 <div class="p-3.5 rounded-2xl border border-slate-200 bg-white text-xs space-y-1">
                   <div class="flex items-center justify-between gap-2">
                     <span class="font-bold text-slate-900">${escapeHtml(a.title)}</span>
-                    <span class="px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 font-semibold">${escapeHtml(a.targetLabel)}</span>
+                    <div class="flex items-center gap-1.5">
+                      <span class="px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 font-semibold">${escapeHtml(a.targetLabel)}</span>
+                      <button type="button" onclick="deleteAnnouncement('${a.id}')" class="text-rose-600 hover:text-rose-800 font-bold px-1.5 py-0.5 rounded" title="Xóa thông báo">
+                        <i class="ph-bold ph-trash"></i>
+                      </button>
+                    </div>
                   </div>
                   <p class="text-slate-600">${escapeHtml(a.body)}</p>
                   <p class="text-[11px] text-slate-400">${escapeHtml(a.createdAt)}</p>
@@ -2834,6 +3175,28 @@
                   </div>
                 `).join('') : '<p class="text-xs text-slate-500">Chưa có đơn xin cắt cơm nào.</p>'}
               </div>
+            </div>
+
+            <div class="bg-white rounded-3xl p-5 border border-slate-200/80 space-y-3">
+              <h3 class="font-extrabold text-base text-slate-900">Đơn xin nghỉ tự quản lớp ${escapeHtml(myClass)}</h3>
+              ${(db.selfStudyLeaves || []).filter(l => l.lop === myClass).length ? (db.selfStudyLeaves || []).filter(l => l.lop === myClass).map(lv => `
+                <div class="p-3.5 rounded-2xl bg-sky-50/50 border border-sky-200/80 text-xs space-y-2">
+                  <div class="flex items-center justify-between gap-2 flex-wrap">
+                    <span class="font-bold text-sm text-slate-900">${escapeHtml(lv.studentName)} • ${escapeHtml(lv.leaveDate)} (${escapeHtml(lv.session)})</span>
+                    <span class="px-2.5 py-0.5 rounded-full font-bold bg-white border border-sky-200 text-sky-900">${escapeHtml(lv.status)}</span>
+                  </div>
+                  <p class="text-slate-700">Nơi ở/địa điểm: <strong>${escapeHtml(lv.location)}</strong> • Lý do: <strong>${escapeHtml(lv.reason)}</strong></p>
+                  <div class="flex flex-wrap items-center gap-2 pt-1">
+                    <input id="sslnote-${lv.id}" type="text" value="${escapeHtml(lv.approverNote || '')}" placeholder="Ghi chú duyệt (tùy chọn)" class="flex-1 min-w-[180px] px-3 py-1.5 rounded-xl border border-slate-300 text-xs bg-white" />
+                    <button onclick="reviewSelfStudyLeave('${lv.id}', 'Đã duyệt')" class="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold">
+                      Duyệt
+                    </button>
+                    <button onclick="reviewSelfStudyLeave('${lv.id}', 'Từ chối')" class="px-3 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-bold">
+                      Từ chối
+                    </button>
+                  </div>
+                </div>
+              `).join('') : '<p class="text-xs text-slate-500">Chưa có đơn xin nghỉ tự quản nào của lớp này.</p>'}
             </div>
             ${renderStaffAnnouncementPanel(user)}
           </div>
@@ -2903,10 +3266,62 @@
                 </div>
               `).join('') : '<p class="text-xs text-slate-500">Chưa có check-in nào trong khu này.</p>'}
             </div>
+
             ${renderStaffAnnouncementPanel(user)}
           </div>
         </div>
       `;
+    }
+
+
+    function submitSelfStudyLeave(e) {
+      e.preventDefault();
+      const user = getCurrentUser();
+      if (!user) return;
+      const leaveDate = document.getElementById('ssl-date').value;
+      const session = document.getElementById('ssl-session').value;
+      const location = document.getElementById('ssl-location').value.trim();
+      const reason = document.getElementById('ssl-reason').value.trim();
+
+      const newLeave = {
+        id: 'ssl_' + Date.now() + '_' + Math.random().toString(36).slice(2, 5),
+        studentId: user.id,
+        studentName: user.name,
+        lop: user.lop,
+        khu: user.khu,
+        phong: user.phong,
+        giuong: user.giuong,
+        leaveDate,
+        session,
+        location,
+        reason,
+        status: 'Chờ duyệt',
+        approverNote: '',
+        createdAt: getNowTimeStr()
+      };
+
+      db.selfStudyLeaves = [newLeave, ...(db.selfStudyLeaves || [])];
+      addAuditLog(`${user.name} (HS ${user.lop})`, `Gửi đơn xin nghỉ tự quản ngày ${leaveDate} (${session})`, 'Tự quản');
+      saveDatabase(db, true, true);
+      showToast('Đã gửi đơn xin nghỉ tự quản!', 'success');
+      renderApp();
+    }
+
+    function reviewSelfStudyLeave(leaveId, decision) {
+      const reviewer = getCurrentUser();
+      const lv = (db.selfStudyLeaves || []).find(item => item.id === leaveId);
+      if (!lv) return;
+      const noteInput = document.getElementById(`sslnote-${leaveId}`);
+      if (noteInput) {
+        lv.approverNote = noteInput.value.trim();
+      }
+      lv.status = decision;
+      lv.reviewedBy = reviewer ? `${reviewer.name} (${reviewer.roleLabel})` : 'Giáo viên';
+      lv.reviewedAt = getNowTimeStr();
+      addAuditLog(reviewer?.roleLabel || 'Giáo viên', `${decision} đơn nghỉ tự quản của ${lv.studentName} (${lv.leaveDate})`, 'Tự quản');
+      saveDatabase(db, true, true);
+      showToast(`Đã cập nhật: ${decision}`, 'success');
+      renderApp();
     }
 
     function approveMealCutByGvcn(id) {
@@ -3239,8 +3654,31 @@
     }
 
     function renderBackupModalContent() {
+      const devCard = document.getElementById('user-device-backup-card');
       const snapWrap = document.getElementById('snapshots-list');
       const logWrap = document.getElementById('audit-log-list');
+
+      if (devCard) {
+        const curUser = getCurrentUser();
+        const devPack = getLoggedInUserDeviceBackup();
+        if (!curUser) {
+          devCard.innerHTML = '<p class="text-slate-600">Hãy đăng nhập tài khoản để xem và khôi phục bản sao lưu riêng tại máy của bạn.</p>';
+        } else if (devPack) {
+          devCard.innerHTML = `
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <p class="font-bold text-indigo-950">Bản sao lưu trên máy của: ${escapeHtml(curUser.name)} (${escapeHtml(curUser.roleLabel)})</p>
+                <p class="text-indigo-800 mt-0.5">Cập nhật lần cuối tại máy này: <strong>${escapeHtml(devPack.savedAt)}</strong></p>
+              </div>
+              <button onclick="restoreFromLoggedInUserDeviceBackup()" class="px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold">
+                Khôi phục từ máy của bạn
+              </button>
+            </div>
+          `;
+        } else {
+          devCard.innerHTML = `<p class="text-indigo-900">Tài khoản <strong>${escapeHtml(curUser.name)}</strong> chưa có bản sao lưu riêng trên máy này — bấm <strong>"Sao lưu ngay trên máy"</strong> để tạo ngay.</p>`;
+        }
+      }
 
       snapWrap.innerHTML = (db.snapshots || []).length ? db.snapshots.map(snap => `
         <div class="p-3 rounded-2xl bg-slate-50 border border-slate-200 flex items-center justify-between gap-3 text-xs">
