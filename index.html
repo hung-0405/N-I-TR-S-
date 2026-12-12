@@ -410,15 +410,17 @@
 
     async function reverseGeocodePlace(lat, lon) {
       try {
-        const geoUrl = `https://geocoding-api.open-meteo.com/v1/reverse?latitude=${encodeURIComponent(lat)}&longitude=${encodeURIComponent(lon)}&language=vi&count=1`;
-        const res = await fetch(geoUrl);
+        const bdcUrl = `https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=${encodeURIComponent(lat)}&longitude=${encodeURIComponent(lon)}&localityLanguage=vi`;
+        const res = await fetch(bdcUrl);
         if (res.ok) {
           const data = await res.json();
-          const item = data?.results?.[0];
-          if (item) {
-            const parts = [item.name, item.admin2, item.admin1].filter(Boolean);
-            if (parts.length) return parts.join(', ');
-          }
+          const parts = [
+            data.locality || data.city,
+            data.principalSubdivision,
+            data.countryName
+          ].filter(Boolean);
+          const uniqueParts = [...new Set(parts)];
+          if (uniqueParts.length) return uniqueParts.join(', ');
         }
       } catch {}
 
@@ -769,15 +771,18 @@
     ];
 
     let cloudRecordsReady = null;
+    let cloudRecordsBlockedLogged = false;
     let isApplyingCloudRecords = false;
 
     async function ensureCloudRecordsTable() {
+      if (cloudRecordsReady === false) return false;
       const sb = window.smartdormSupabase;
       if (!sb) return false;
       const { error } = await sb.from('smartdorm_records').select('id').limit(1);
       if (error) {
-        if (!cloudRecordsReady) {
-          console.warn('Chưa sẵn sàng bảng smartdorm_records trên Supabase:', error.message);
+        if (!cloudRecordsBlockedLogged) {
+          console.info('Bảng smartdorm_records đang giới hạn quyền (RLS) hoặc chưa mở:', error.message);
+          cloudRecordsBlockedLogged = true;
         }
         cloudRecordsReady = false;
         return false;
@@ -788,6 +793,7 @@
 
     async function pushRecordToSupabase(collectionKey, itemObj) {
       if (!itemObj || !itemObj.id) return;
+      if (cloudRecordsReady === false) return;
       const ready = await ensureCloudRecordsTable();
       if (!ready) return;
       const sb = window.smartdormSupabase;
@@ -804,6 +810,7 @@
     }
 
     async function syncRecordsFromSupabase() {
+      if (cloudRecordsReady === false) return;
       const ready = await ensureCloudRecordsTable();
       if (!ready) return;
       const sb = window.smartdormSupabase;
@@ -2975,25 +2982,35 @@
       };
 
       const ready = typeof ensureCloudRecordsTable === 'function' ? await ensureCloudRecordsTable() : false;
-      if (!ready || !window.smartdormSupabase) {
-        showToast('Chưa kết nối được Supabase để gửi thông báo sang máy người nhận.', 'error');
-        return;
-      }
-      const { error: sendErr } = await window.smartdormSupabase
-        .from('smartdorm_records')
-        .upsert([{
-          id: String(newAnn.id),
-          collection: 'announcements',
-          payload: newAnn,
-          updated_at: new Date().toISOString()
-        }], { onConflict: 'id' });
-      if (sendErr) {
-        showToast('Gửi thông báo thất bại: ' + sendErr.message, 'error');
+      if (ready && window.smartdormSupabase) {
+        const { error: sendErr } = await window.smartdormSupabase
+          .from('smartdorm_records')
+          .upsert([{
+            id: String(newAnn.id),
+            collection: 'announcements',
+            payload: newAnn,
+            updated_at: new Date().toISOString()
+          }], { onConflict: 'id' });
+        if (sendErr) {
+          cloudRecordsReady = false;
+          db.announcements = [newAnn, ...(db.announcements || []).filter(a => a.id !== newAnn.id)];
+          addAuditLog(`${sender.name} (${sender.roleLabel})`, `Lưu thông báo "${title}" (chờ mở quyền bảng smartdorm_records)`, 'Thông báo');
+          saveDatabase(db, false, true);
+          showToast('Đã lưu thông báo tại phiên hiện tại (bảng smartdorm_records trên Supabase đang bị chặn quyền 401).', 'warning');
+          renderApp();
+          return;
+        }
+      } else {
+        db.announcements = [newAnn, ...(db.announcements || []).filter(a => a.id !== newAnn.id)];
+        addAuditLog(`${sender.name} (${sender.roleLabel})`, `Tạo thông báo "${title}" tới ${targetLabel}`, 'Thông báo');
+        saveDatabase(db, false, true);
+        showToast('Đã tạo thông báo (cần bật quyền truy cập bảng smartdorm_records trên Supabase để đồng bộ đa thiết bị).', 'warning');
+        renderApp();
         return;
       }
       db.announcements = [newAnn, ...(db.announcements || []).filter(a => a.id !== newAnn.id)];
       addAuditLog(`${sender.name} (${sender.roleLabel})`, `Gửi trực tiếp thông báo "${title}" tới ${targetLabel}`, 'Thông báo');
-      showToast('Đã gửi thông báo trực tiếp qua Supabase tới máy người nhận (không lưu vào bộ nhớ Chrome)!', 'success');
+      showToast('Đã gửi thông báo qua Supabase tới máy người nhận!', 'success');
       renderApp();
     }
 
