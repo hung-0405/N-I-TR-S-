@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>NỘI TRÚ SỐ – Hệ thống Quản lý Nội trú Toàn quốc</title>
+  <title>NỘI TRÚ SỐ – Ứng dụng Nội trú Thông minh | Trường PT DTNT TP Huế</title>
   <link rel="icon" href="data:," />
   <script type="module">
     import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
@@ -22,25 +22,11 @@
           return;
         }
         console.log('Đã kết nối Supabase thành công! Số tài khoản:', data?.length || 0);
-        const { data: sessionData } = await supabase.auth.getSession();
-        if (sessionData?.session?.user) {
-          const { data: myProfile } = await supabase
-            .from('users')
-            .select('*')
-            .eq('auth_id', sessionData.session.user.id)
-            .maybeSingle();
-          if (myProfile && typeof window.setCurrentUserFromAuth === 'function') {
-            window.setCurrentUserFromAuth(myProfile);
-          }
-        }
         if (typeof window.syncUsersFromSupabase === 'function') {
           await window.syncUsersFromSupabase();
         }
         if (typeof window.syncRecordsFromSupabase === 'function') {
           await window.syncRecordsFromSupabase();
-        }
-        if (typeof window.syncMealMenusFromSupabase === 'function') {
-          await window.syncMealMenusFromSupabase();
         }
         if (typeof window.renderApp === 'function') {
           window.renderApp();
@@ -85,22 +71,6 @@
                 }
               }
             })
-            .on('postgres_changes', { event: '*', schema: 'public', table: 'meal_menus' }, async () => {
-              if (typeof window.syncMealMenusFromSupabase === 'function') {
-                await window.syncMealMenusFromSupabase();
-                if (typeof window.renderApp === 'function') {
-                  window.renderApp();
-                }
-              }
-            })
-            .on('postgres_changes', { event: '*', schema: 'public', table: 'meal_menu_logs' }, async () => {
-              if (typeof window.syncMealMenusFromSupabase === 'function') {
-                await window.syncMealMenusFromSupabase();
-                if (typeof window.renderApp === 'function') {
-                  window.renderApp();
-                }
-              }
-            })
             .subscribe();
         } catch (rtErr) {
           console.warn('Realtime chưa bật:', rtErr?.message || rtErr);
@@ -113,9 +83,6 @@
             }
             if (typeof window.syncRecordsFromSupabase === 'function') {
               await window.syncRecordsFromSupabase();
-            }
-            if (typeof window.syncMealMenusFromSupabase === 'function') {
-              await window.syncMealMenusFromSupabase();
             }
             if (typeof window.renderApp === 'function') {
               window.renderApp();
@@ -202,10 +169,10 @@
 </head>
 <body class="min-h-screen flex flex-col">
 
-  <!-- Thanh thông báo nổi -->
+  <!-- Thanh thông báo nổi thay thế alert() -->
   <div id="toast-container" class="fixed top-4 right-4 z-[90] flex flex-col gap-2 max-w-sm w-full pointer-events-none px-3 sm:px-0"></div>
 
-  <!-- Phần đầu ứng dụng toàn quốc -->
+  <!-- Phần đầu ứng dụng kiểu Hue-S -->
   <header class="glass-header text-white shadow-md">
     <div class="max-w-6xl mx-auto px-4 py-3.5 flex items-center justify-between gap-3">
       <div class="flex items-center gap-3 min-w-0">
@@ -216,11 +183,11 @@
           <div class="flex items-center gap-2 flex-wrap">
             <h1 class="font-bold text-base sm:text-lg tracking-tight truncate">NỘI TRÚ SỐ</h1>
             <span class="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-teal-400/20 text-teal-100 border border-teal-300/30">
-              Toàn quốc • Đa trường
+              Trung tâm Dữ liệu Nội trú
             </span>
           </div>
-          <p class="text-xs text-indigo-100/90 truncate" id="header-school-subtitle">
-            Hệ thống quản lý nội trú thông minh cho các trường trên toàn Việt Nam
+          <p class="text-xs text-indigo-100/90 truncate">
+            Trường PT DTNT TP Huế
           </p>
         </div>
       </div>
@@ -266,18 +233,18 @@
       </div>
       <form onsubmit="submitPasswordReset(event)" class="space-y-3.5">
         <div>
-          <label class="block text-xs font-semibold text-slate-700 mb-1">Mã học sinh / Tên đăng nhập / Số điện thoại</label>
-          <input id="reset-identifier" type="text" required placeholder="VD: 4601012345 hoặc gvcn.11a1" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 outline-none" />
+          <label class="block text-xs font-semibold text-slate-700 mb-1">Tên đăng nhập hoặc Số điện thoại</label>
+          <input id="reset-identifier" type="text" required placeholder="VD: 0912345601 hoặc gvcn.11a1" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 outline-none" />
         </div>
         <div>
           <label class="block text-xs font-semibold text-slate-700 mb-1">Đối tượng tài khoản</label>
           <select id="reset-group" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm bg-white outline-none focus:ring-2 focus:ring-indigo-500">
             <option value="Học sinh nội trú">Học sinh nội trú (GVCN / Quản nhiệm xác nhận)</option>
-            <option value="Cán bộ, Giáo viên & Nhân viên">Cán bộ, Giáo viên & Nhân viên (Ban Giám hiệu / OTP)</option>
+            <option value="Cán bộ, Giáo viên & Nhân viên">Cán bộ, Giáo viên & Nhân viên (Ban Giám hiệu / Mã nội bộ)</option>
           </select>
         </div>
         <div>
-          <label class="block text-xs font-semibold text-slate-700 mb-1">Ghi chú hỗ trợ thêm (trường, phòng ở...)</label>
+          <label class="block text-xs font-semibold text-slate-700 mb-1">Ghi chú hỗ trợ thêm (nếu đổi SĐT/phòng)</label>
           <textarea id="reset-note" rows="2" placeholder="VD: Em quên mật khẩu, đang ở Phòng A2.04..." class="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-sm outline-none focus:ring-2 focus:ring-indigo-500"></textarea>
         </div>
         <div class="flex gap-2 pt-2">
@@ -302,7 +269,7 @@
           </div>
           <div>
             <h3 class="font-bold text-base">Sao lưu tự động, Phục hồi & Nhật ký dữ liệu</h3>
-            <p class="text-xs text-slate-300">Kho dữ liệu tập trung • Tự động tạo ảnh chụp (snapshot) & lưu vết thao tác</p>
+            <p class="text-xs text-slate-300">Kho dữ liệu tập trung kiểu Hue-S • Tự động tạo ảnh chụp (snapshot) & lưu vết thao tác</p>
           </div>
         </div>
         <button onclick="closeBackupModal()" class="p-2 rounded-xl text-slate-300 hover:text-white hover:bg-white/10">
@@ -357,25 +324,17 @@
       <div class="flex items-center justify-between mb-4">
         <h3 class="font-bold text-slate-900 text-base flex items-center gap-2">
           <i class="ph-bold ph-bed text-indigo-600"></i>
-          Cập nhật Trường, Lớp & Chỗ ở nội trú
+          Cập nhật Lớp & Chỗ ở nội trú
         </h3>
         <button onclick="closeEditDormModal()" class="p-2 rounded-xl text-slate-400 hover:text-slate-700">
           <i class="ph-bold ph-x text-lg"></i>
         </button>
       </div>
       <form onsubmit="saveStudentDormUpdate(event)" class="space-y-3">
-        <div>
-          <label class="block text-xs font-bold text-slate-700 mb-1">Trường học / Cơ sở nội trú</label>
-          <input id="edit-school" type="text" required placeholder="Tên trường nội trú" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm" />
-        </div>
         <div class="grid grid-cols-2 gap-3">
           <div>
             <label class="block text-xs font-bold text-slate-700 mb-1">Khối</label>
             <select id="edit-khoi" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm bg-white">
-              <option value="Khối 6">Khối 6</option>
-              <option value="Khối 7">Khối 7</option>
-              <option value="Khối 8">Khối 8</option>
-              <option value="Khối 9">Khối 9</option>
               <option value="Khối 10">Khối 10</option>
               <option value="Khối 11">Khối 11</option>
               <option value="Khối 12">Khối 12</option>
@@ -401,7 +360,7 @@
           </div>
         </div>
         <p class="text-[11px] text-slate-500 bg-slate-50 p-2.5 rounded-xl">
-          Sau khi lưu, mọi phiếu check-in, suất cháo, cắt cơm, xin nghỉ tự quản và báo hỏng của bạn sẽ tự động gắn thông tin mới.
+          Sau khi lưu, mọi phiếu check-in, suất cháo, cắt cơm và báo hỏng của bạn sẽ tự động gắn địa chỉ mới.
         </p>
         <div class="flex gap-2 pt-2">
           <button type="button" onclick="closeEditDormModal()" class="flex-1 py-2.5 rounded-xl border border-slate-200 text-sm font-semibold text-slate-700">Hủy</button>
@@ -412,193 +371,21 @@
   </div>
 
   <script>
-    const STORAGE_KEY = 'smartdorm_vn_store_v2';
-    const DEVICE_SESSION_KEY = 'smartdorm_vn_device_session_v2';
-
+    const STORAGE_KEY = 'smartdorm_hue_empty_store_v1';
+    const DEVICE_SESSION_KEY = 'smartdorm_hue_device_session_v1';
+    // Danh sách mã xác thực nội bộ (không phân biệt chữ hoa/thường, tự loại bỏ khoảng trắng thừa)
+    const INTERNAL_STAFF_CODES = [
+      'SMARTDORM-HUE',
+      'GV-DTNTHUE',
+      'BGH-DTNTHUE',
+      'NOITRU-HUE'
+    ];
     const MEAL_CUTOFF_MINUTES = 120;
     const MEAL_SCHEDULE_MINUTES = {
       'Sáng': 6 * 60 + 30,
-      'Trưa': 10 * 60 + 45,
-      'Chiều': 16 * 60 + 45
+      'Trưa': 11 * 60 + 30,
+      'Chiều': 17 * 60 + 30
     };
-
-    // Bảng tra cứu đầu mã học sinh / mã tỉnh thành trên toàn quốc (theo chuẩn mã Sở GD&ĐT Việt Nam)
-    const PROVINCE_CODE_MAP = {
-      '01': { province: 'TP. Hà Nội', defaultSchool: 'Trường PT DTNT Hà Nội' },
-      '02': { province: 'TP. Hồ Chí Minh', defaultSchool: 'Trường PT Nội trú TP. Hồ Chí Minh' },
-      '03': { province: 'TP. Hải Phòng', defaultSchool: 'Trường PT Nội trú Hải Phòng' },
-      '04': { province: 'TP. Đà Nẵng', defaultSchool: 'Trường PT DTNT TP. Đà Nẵng' },
-      '05': { province: 'Hà Giang', defaultSchool: 'Trường PT DTNT Tỉnh Hà Giang' },
-      '06': { province: 'Cao Bằng', defaultSchool: 'Trường PT DTNT Tỉnh Cao Bằng' },
-      '07': { province: 'Lai Châu', defaultSchool: 'Trường PT DTNT Tỉnh Lai Châu' },
-      '08': { province: 'Lào Cai', defaultSchool: 'Trường PT DTNT Tỉnh Lào Cai' },
-      '09': { province: 'Tuyên Quang', defaultSchool: 'Trường PT DTNT Tỉnh Tuyên Quang' },
-      '10': { province: 'Lạng Sơn', defaultSchool: 'Trường PT DTNT Tỉnh Lạng Sơn' },
-      '11': { province: 'Bắc Kạn', defaultSchool: 'Trường PT DTNT Tỉnh Bắc Kạn' },
-      '12': { province: 'Thái Nguyên', defaultSchool: 'Trường PT DTNT Tỉnh Thái Nguyên' },
-      '14': { province: 'Yên Bái', defaultSchool: 'Trường PT DTNT Tỉnh Yên Bái' },
-      '15': { province: 'Sơn La', defaultSchool: 'Trường PT DTNT Tỉnh Sơn La' },
-      '16': { province: 'Phú Thọ', defaultSchool: 'Trường PT DTNT Tỉnh Phú Thọ' },
-      '17': { province: 'Vĩnh Phúc', defaultSchool: 'Trường PT Nội trú Vĩnh Phúc' },
-      '18': { province: 'Bắc Giang', defaultSchool: 'Trường PT DTNT Tỉnh Bắc Giang' },
-      '19': { province: 'Bắc Ninh', defaultSchool: 'Trường PT Nội trú Bắc Ninh' },
-      '21': { province: 'Quảng Ninh', defaultSchool: 'Trường PT DTNT Tỉnh Quảng Ninh' },
-      '22': { province: 'Hải Dương', defaultSchool: 'Trường PT Nội trú Hải Dương' },
-      '23': { province: 'Hưng Yên', defaultSchool: 'Trường PT Nội trú Hưng Yên' },
-      '24': { province: 'Hòa Bình', defaultSchool: 'Trường PT DTNT Tỉnh Hòa Bình' },
-      '25': { province: 'Hà Nam', defaultSchool: 'Trường PT Nội trú Hà Nam' },
-      '26': { province: 'Nam Định', defaultSchool: 'Trường PT Nội trú Nam Định' },
-      '27': { province: 'Thái Bình', defaultSchool: 'Trường PT Nội trú Thái Bình' },
-      '28': { province: 'Ninh Bình', defaultSchool: 'Trường PT Nội trú Ninh Bình' },
-      '29': { province: 'Thanh Hóa', defaultSchool: 'Trường PT DTNT Tỉnh Thanh Hóa' },
-      '30': { province: 'Nghệ An', defaultSchool: 'Trường PT DTNT Tỉnh Nghệ An' },
-      '31': { province: 'Hà Tĩnh', defaultSchool: 'Trường PT DTNT Tỉnh Hà Tĩnh' },
-      '32': { province: 'Quảng Bình', defaultSchool: 'Trường PT DTNT Tỉnh Quảng Bình' },
-      '33': { province: 'Quảng Trị', defaultSchool: 'Trường PT DTNT Tỉnh Quảng Trị' },
-      '34': { province: 'Thừa Thiên Huế', defaultSchool: 'Trường PT Nội trú TP. Huế' },
-      '35': { province: 'Quảng Nam', defaultSchool: 'Trường PT DTNT Tỉnh Quảng Nam' },
-      '36': { province: 'Quảng Ngãi', defaultSchool: 'Trường PT DTNT Tỉnh Quảng Ngãi' },
-      '37': { province: 'Bình Định', defaultSchool: 'Trường PT DTNT Tỉnh Bình Định' },
-      '38': { province: 'Phú Yên', defaultSchool: 'Trường PT DTNT Tỉnh Phú Yên' },
-      '39': { province: 'Khánh Hòa', defaultSchool: 'Trường PT DTNT Tỉnh Khánh Hòa' },
-      '40': { province: 'Kon Tum', defaultSchool: 'Trường PT DTNT Tỉnh Kon Tum' },
-      '41': { province: 'Gia Lai', defaultSchool: 'Trường PT DTNT Tỉnh Gia Lai' },
-      '42': { province: 'Đắk Lắk', defaultSchool: 'Trường PT DTNT Tỉnh Đắk Lắk' },
-      '43': { province: 'Lâm Đồng', defaultSchool: 'Trường PT DTNT Tỉnh Lâm Đồng' },
-      '44': { province: 'Ninh Thuận', defaultSchool: 'Trường PT DTNT Tỉnh Ninh Thuận' },
-      '45': { province: 'Bình Phước', defaultSchool: 'Trường PT DTNT Tỉnh Bình Phước' },
-      '46': { province: 'TP. Huế', defaultSchool: 'Trường PT Nội trú TP. Huế' },
-      '47': { province: 'Đắk Nông', defaultSchool: 'Trường PT DTNT Tỉnh Đắk Nông' },
-      '48': { province: 'Tây Ninh', defaultSchool: 'Trường PT DTNT Tỉnh Tây Ninh' },
-      '49': { province: 'Bình Dương', defaultSchool: 'Trường PT Nội trú Bình Dương' },
-      '50': { province: 'Đồng Nai', defaultSchool: 'Trường PT DTNT Tỉnh Đồng Nai' },
-      '51': { province: 'Bình Thuận', defaultSchool: 'Trường PT DTNT Tỉnh Bình Thuận' },
-      '52': { province: 'Bà Rịa - Vũng Tàu', defaultSchool: 'Trường PT Nội trú BR-VT' },
-      '53': { province: 'Long An', defaultSchool: 'Trường PT Nội trú Long An' },
-      '54': { province: 'Đồng Tháp', defaultSchool: 'Trường PT Nội trú Đồng Tháp' },
-      '55': { province: 'An Giang', defaultSchool: 'Trường PT DTNT Tỉnh An Giang' },
-      '56': { province: 'Tiền Giang', defaultSchool: 'Trường PT Nội trú Tiền Giang' },
-      '57': { province: 'Vĩnh Long', defaultSchool: 'Trường PT DTNT Tỉnh Vĩnh Long' },
-      '58': { province: 'Bến Tre', defaultSchool: 'Trường PT Nội trú Bến Tre' },
-      '59': { province: 'Kiên Giang', defaultSchool: 'Trường PT DTNT Tỉnh Kiên Giang' },
-      '60': { province: 'TP. Cần Thơ', defaultSchool: 'Trường PT DTNT TP. Cần Thơ' },
-      '61': { province: 'Trà Vinh', defaultSchool: 'Trường PT DTNT Tỉnh Trà Vinh' },
-      '62': { province: 'Sóc Trăng', defaultSchool: 'Trường PT DTNT Tỉnh Sóc Trăng' },
-      '63': { province: 'Bạc Liêu', defaultSchool: 'Trường PT DTNT Tỉnh Bạc Liêu' },
-      '64': { province: 'Cà Mau', defaultSchool: 'Trường PT DTNT Tỉnh Cà Mau' },
-      '65': { province: 'Điện Biên', defaultSchool: 'Trường PT DTNT Tỉnh Điện Biên' },
-      '66': { province: 'Hậu Giang', defaultSchool: 'Trường PT DTNT Tỉnh Hậu Giang' }
-    };
-
-    // Một số tiền tố mã trường/mã định danh cụ thể để tự động điền nhanh
-    const SCHOOL_PREFIX_MAP = {
-      'DTNT-HN': 'Trường PT DTNT Hà Nội',
-      'DTNT-LC': 'Trường PT DTNT Tỉnh Lào Cai',
-      'DTNT-SL': 'Trường PT DTNT Tỉnh Sơn La',
-      'DTNT-NA': 'Trường PT DTNT Tỉnh Nghệ An',
-      'DTNT-HUE': 'Trường PT DTNT TP. Huế',
-      'DTNT-DN': 'Trường PT DTNT TP. Đà Nẵng',
-      'DTNT-DL': 'Trường PT DTNT Tỉnh Đắk Lắk',
-      'DTNT-CT': 'Trường PT DTNT TP. Cần Thơ',
-      'DTNT-HCM': 'Trường PT Nội trú TP. Hồ Chí Minh'
-    };
-
-    function detectSchoolFromStudentCode(rawCode) {
-      const code = String(rawCode || '').trim().toUpperCase();
-      if (!code) return null;
-
-      // 1. Kiểm tra theo tiền tố mã trường chữ (VD: DTNT-HUE-001)
-      for (const [prefix, schoolName] of Object.entries(SCHOOL_PREFIX_MAP)) {
-        if (code.startsWith(prefix)) {
-          return { schoolName, province: 'Toàn quốc', matchedBy: 'Mã trường' };
-        }
-      }
-
-      // 2. Kiểm tra theo 2 số đầu mã học sinh / mã định danh Bộ GD&ĐT (10-12 chữ số)
-      const digitsOnly = code.replace(/\D/g, '');
-      if (digitsOnly.length >= 2) {
-        const prefix2 = digitsOnly.slice(0, 2);
-        const info = PROVINCE_CODE_MAP[prefix2];
-        if (info) {
-          return {
-            schoolName: info.defaultSchool,
-            province: info.province,
-            matchedBy: `Mã tỉnh/Sở (${prefix2})`
-          };
-        }
-      }
-
-      return null;
-    }
-
-    // Trạng thái OTP xác thực dành riêng cho Cán bộ, Giáo viên & Nhân viên
-    let staffOtpState = {
-      code: null,
-      contact: null,
-      expiresAt: 0,
-      verified: false
-    };
-
-    function sendStaffVerificationOtp() {
-      const contactInput = document.getElementById('reg-st-contact');
-      const statusEl = document.getElementById('staff-otp-status');
-      const contact = (contactInput?.value || '').trim();
-
-      if (!contact) {
-        showToast('Vui lòng nhập Email công vụ (Gmail) hoặc SĐT cán bộ/giáo viên trước khi nhận mã.', 'warning');
-        return;
-      }
-
-      const isEmail = contact.includes('@');
-      const isPhone = /^0\d{8,10}$/.test(contact.replace(/\s+/g, ''));
-
-      if (!isEmail && !isPhone) {
-        showToast('Vui lòng nhập đúng định dạng Email hoặc Số điện thoại Việt Nam (VD: 0912345678).', 'warning');
-        return;
-      }
-
-      // Kiểm tra chặn nếu Email/SĐT hoặc tài khoản này đã đăng ký vai trò học sinh trên hệ thống
-      const lowerContact = contact.toLowerCase();
-      const matchedStudent = (db.users || []).find(
-        u =>
-          u.group === 'student' &&
-          (
-            String(u.username || '').trim().toLowerCase() === lowerContact ||
-            String(u.studentCode || '').trim().toLowerCase() === lowerContact ||
-            String(u.phone || '').trim().toLowerCase() === lowerContact
-          )
-      );
-      if (matchedStudent) {
-        showToast('CHẶN BẢO MẬT: Thông tin này thuộc tài khoản Học sinh, không thể dùng để nhận mã đăng ký Giáo viên/Nhân viên!', 'error');
-        if (statusEl) {
-          statusEl.className = 'text-[11px] font-semibold text-rose-700 bg-rose-50 border border-rose-200 rounded-xl p-2';
-          statusEl.textContent = 'Không thể cấp mã OTP: Email/SĐT này đang gắn với tài khoản Học sinh.';
-        }
-        return;
-      }
-
-      // Tạo mã OTP 6 số có thời hạn 5 phút
-      const otpCode = String(Math.floor(100000 + Math.random() * 900000));
-      staffOtpState = {
-        code: otpCode,
-        contact: lowerContact,
-        expiresAt: Date.now() + 5 * 60 * 1000,
-        verified: false
-      };
-
-      if (statusEl) {
-        statusEl.className = 'text-[11px] font-medium text-indigo-900 bg-indigo-50 border border-indigo-200 rounded-xl p-2.5';
-        statusEl.innerHTML = `
-          <div>Đã gửi mã xác thực 6 số tới <strong>${escapeHtml(contact)}</strong> (hiệu lực 5 phút).</div>
-          <div class="mt-1 text-indigo-700 font-bold">Mã xác thực OTP của bạn (chế độ mô phỏng Gmail/SMS): <span class="px-2 py-0.5 rounded bg-white border border-indigo-300 tracking-widest text-sm">${otpCode}</span></div>
-        `;
-      }
-      showToast(`Đã gửi mã OTP 6 số tới ${contact}!`, 'info');
-    }
-
-    function normalizeClassName(val) {
-      return String(val || '').trim().toUpperCase().replace(/\s+/g, '');
-    }
 
     const WEATHER_CODES = {
       0: ["Trời quang", "ph-sun"],
@@ -822,16 +609,16 @@
         setText("weather-advice", advice);
       }
 
-      async function useDefaultFallback() {
+      async function useHueFallback() {
         try {
           await loadWeather(
-            21.0285,
-            105.8542,
-            "Việt Nam (vị trí mặc định)"
+            16.4637,
+            107.5909,
+            "Huế (vị trí mặc định)"
           );
 
           setText("weather-updated",
-            "Chưa cấp quyền vị trí • Đang xem thời tiết mặc định");
+            "Chưa cấp quyền vị trí • Đang xem thời tiết tại Huế");
         } catch (error) {
           setText("weather-place", "Chưa thể tải thời tiết");
           setText("weather-updated",
@@ -853,7 +640,7 @@
             }
           }
         } catch {}
-        await useDefaultFallback();
+        await useHueFallback();
       }
 
       if (!navigator.geolocation) {
@@ -889,32 +676,6 @@
     function getNowTimeStr() {
       const now = new Date();
       return now.toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' }) + ' • ' + now.toLocaleDateString('vi-VN');
-    }
-
-    function getLocalTodayIso() {
-      const now = new Date();
-      const y = now.getFullYear();
-      const m = String(now.getMonth() + 1).padStart(2, '0');
-      const d = String(now.getDate()).padStart(2, '0');
-      return `${y}-${m}-${d}`;
-    }
-
-    function escapeJsAttr(str) {
-      return String(str || '')
-        .replace(/\\/g, '\\\\')
-        .replace(/'/g, "\\'")
-        .replace(/"/g, '&quot;')
-        .replace(/</g, '&lt;')
-        .replace(/>/g, '&gt;');
-    }
-
-    function toAuthEmail(identifier) {
-      const val = String(identifier || '').trim().toLowerCase();
-      if (val.includes('@')) return val;
-      const noDiacritics = val.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd');
-      const clean = noDiacritics.replace(/[^a-z0-9._-]/g, '');
-      if (!clean) return '';
-      return `${clean}@noitruso.edu.vn`;
     }
 
     function loadDeviceSession() {
@@ -959,16 +720,7 @@
         passwordResetRequests: [],
         announcements: [],
         auditLogs: [],
-        snapshots: [],
-        mealMenus: [],
-        mealMenuLogs: [],
-        menuUiState: {
-          viewMode: 'day',
-          anchorDate: getLocalTodayIso(),
-          selectedMonth: new Date().toISOString().slice(0, 7),
-          kitchenWeekStart: getLocalTodayIso(),
-          kitchenReason: 'Cập nhật thực đơn tuần'
-        }
+        snapshots: []
       };
     }
 
@@ -1005,6 +757,7 @@
       return fresh;
     }
 
+
     const RECORD_COLLECTIONS = [
       'healthCheckins',
       'porridgeRequests',
@@ -1039,12 +792,10 @@
     }
 
     async function pushRecordToSupabase(collectionKey, itemObj) {
-      if (!itemObj || !itemObj.id) return false;
-      if (cloudRecordsReady === false) {
-        cloudRecordsReady = null;
-      }
+      if (!itemObj || !itemObj.id) return;
+      if (cloudRecordsReady === false) return;
       const ready = await ensureCloudRecordsTable();
-      if (!ready) return false;
+      if (!ready) return;
       const sb = window.smartdormSupabase;
       const row = {
         id: String(itemObj.id),
@@ -1055,15 +806,11 @@
       const { error } = await sb.from('smartdorm_records').upsert([row], { onConflict: 'id' });
       if (error) {
         console.warn('Không đẩy được bản ghi lên smartdorm_records:', error.message);
-        return false;
       }
-      return true;
     }
 
     async function syncRecordsFromSupabase() {
-      if (cloudRecordsReady === false) {
-        cloudRecordsReady = null;
-      }
+      if (cloudRecordsReady === false) return;
       const ready = await ensureCloudRecordsTable();
       if (!ready) return;
       const sb = window.smartdormSupabase;
@@ -1090,6 +837,7 @@
             return;
           }
           const localItems = Array.isArray(db[col]) ? db[col] : [];
+          // Hợp nhất bản ghi trên cloud + bản ghi local chưa có trên cloud, ưu tiên bản trên cloud theo id
           const mergedById = new Map();
           localItems.forEach(it => {
             if (it && it.id) mergedById.set(String(it.id), it);
@@ -1097,7 +845,7 @@
           cloudItems.forEach(it => {
             if (it && it.id) mergedById.set(String(it.id), it);
           });
-          db[col] = Array.from(mergedById.values()).sort((a, b) => String(b.id || '').localeCompare(String(a.id || '')));
+          db[col] = Array.from(mergedById.values());
         });
 
         saveDatabase(db, false, false);
@@ -1133,7 +881,14 @@
         };
         localStorage.setItem(STORAGE_KEY, JSON.stringify(localCopy));
         saveLoggedInUserDeviceBackup(localCopy);
-
+        if (!isApplyingCloudRecords && typeof window.smartdormSupabase !== 'undefined' && window.smartdormSupabase) {
+          RECORD_COLLECTIONS.forEach(col => {
+            const list = Array.isArray(targetDb[col]) ? targetDb[col] : [];
+            list.slice(0, 20).forEach(item => {
+              pushRecordToSupabase(col, item);
+            });
+          });
+        }
         if (showSyncBadge) {
           const badge = document.getElementById('header-sync-badge');
           if (badge) {
@@ -1149,6 +904,7 @@
         showToast('Không thể ghi vào bộ nhớ trình duyệt; dữ liệu vẫn giữ trên phiên hiện tại.', 'warning');
       }
     }
+
 
     function getUserDeviceBackupKey(userId) {
       return `smartdorm_device_backup_${String(userId || 'guest')}`;
@@ -1166,13 +922,13 @@
           deviceUserId: uid,
           user: userObj,
           records: {
-            healthCheckins: (targetDb.healthCheckins || []).filter(x => x.studentId === uid || normalizeClassName(x.lop) === normalizeClassName(userObj.scopeClass) || x.khu === userObj.scopeZone || userObj.group === 'care' || userObj.group === 'management'),
+            healthCheckins: (targetDb.healthCheckins || []).filter(x => x.studentId === uid || x.lop === userObj.scopeClass || x.khu === userObj.scopeZone || userObj.group === 'care' || userObj.group === 'management'),
             porridgeRequests: (targetDb.porridgeRequests || []).filter(x => x.studentId === uid || userObj.group === 'care' || userObj.subRole === 'bepan' || userObj.group === 'management'),
-            mealCuts: (targetDb.mealCuts || []).filter(x => x.studentId === uid || normalizeClassName(x.lop) === normalizeClassName(userObj.scopeClass) || userObj.subRole === 'bepan' || userObj.group === 'management'),
+            mealCuts: (targetDb.mealCuts || []).filter(x => x.studentId === uid || x.lop === userObj.scopeClass || userObj.subRole === 'bepan' || userObj.group === 'management'),
             sharingItems: (targetDb.sharingItems || []).filter(x => x.ownerId === uid || (x.khu === userObj.khu && x.phong === userObj.phong)),
             maintenanceTickets: (targetDb.maintenanceTickets || []).filter(x => x.reporterId === uid || x.khu === userObj.scopeZone || userObj.subRole === 'baotri' || userObj.group === 'management'),
             counselingThreads: (targetDb.counselingThreads || []).filter(x => x.studentId === uid || userObj.subRole === 'tamly'),
-            selfStudyLeaves: (targetDb.selfStudyLeaves || []).filter(x => x.studentId === uid || normalizeClassName(x.lop) === normalizeClassName(userObj.scopeClass) || x.khu === userObj.scopeZone || userObj.group === 'management'),
+            selfStudyLeaves: (targetDb.selfStudyLeaves || []).filter(x => x.studentId === uid || x.lop === userObj.scopeClass || x.khu === userObj.scopeZone || userObj.group === 'management'),
             announcements: []
           },
           fullState: {
@@ -1231,7 +987,7 @@
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = `noi-tru-so-sao-luu-${safeName}-${getLocalTodayIso()}.json`;
+      a.download = `noi-tru-so-sao-luu-${safeName}-${new Date().toISOString().slice(0, 10)}.json`;
       document.body.appendChild(a);
       a.click();
       a.remove();
@@ -1310,7 +1066,7 @@
         el.style.opacity = '0';
         el.style.transition = 'opacity 0.25s ease';
         setTimeout(() => el.remove(), 260);
-      }, 3600);
+      }, 3200);
     }
 
     function escapeHtml(str) {
@@ -1326,18 +1082,9 @@
       return db.users.find(u => u.id === db.currentUserId) || null;
     }
 
-    window.setCurrentUserFromAuth = function(profileRow) {
-      const normalized = normalizeSupabaseUserRow(profileRow);
-      if (!db.users.some(u => String(u.id) === String(normalized.id))) {
-        db.users.push(normalized);
-      }
-      db.currentUserId = normalized.id;
-      saveDatabase(db, false, false);
-    };
-
     function checkWithinMealCutoff(fromDateStr, meals) {
       const now = new Date();
-      const todayIso = getLocalTodayIso();
+      const todayIso = now.toISOString().slice(0, 10);
       if (fromDateStr !== todayIso) {
         return true;
       }
@@ -1349,12 +1096,7 @@
       });
     }
 
-    async function handleLogout() {
-      try {
-        await window.smartdormSupabase?.auth.signOut();
-      } catch (err) {
-        console.warn('Lỗi signOut Supabase Auth:', err?.message || err);
-      }
+    function handleLogout() {
       const user = getCurrentUser();
       if (user) {
         addAuditLog(`${user.name} (${user.roleLabel})`, 'Đăng xuất khỏi hệ thống', 'Bảo mật');
@@ -1364,26 +1106,14 @@
       db.activeStudentModule = null;
       saveDeviceSession(null);
       saveDatabase(db, false, true);
-      showToast('Đã đăng xuất khỏi NỘI TRÚ SỐ.', 'info');
+      showToast('Đã đăng xuất khỏi SmartDorm Huế.', 'info');
       renderApp();
-    }
-
-    function updateHeaderSubtitle(user) {
-      const sub = document.getElementById('header-school-subtitle');
-      if (!sub) return;
-      if (user && user.schoolName) {
-        sub.textContent = user.schoolName;
-      } else {
-        sub.textContent = 'Hệ thống quản lý nội trú thông minh cho các trường trên toàn Việt Nam';
-      }
     }
 
     function renderApp() {
       const user = getCurrentUser();
       const logoutBtn = document.getElementById('btn-logout');
       const mobileNav = document.getElementById('mobile-bottom-nav');
-
-      updateHeaderSubtitle(user);
 
       if (!user) {
         logoutBtn.classList.add('hidden');
@@ -1416,28 +1146,6 @@
     }
     window.renderApp = renderApp;
 
-    function handleStudentCodeInput(val) {
-      const schoolInput = document.getElementById('reg-hs-school');
-      const hintEl = document.getElementById('reg-hs-school-hint');
-      if (!schoolInput) return;
-
-      const match = detectSchoolFromStudentCode(val);
-      if (match) {
-        schoolInput.value = match.schoolName;
-        if (hintEl) {
-          hintEl.className = 'text-[11px] font-semibold text-teal-700 mt-1 flex items-center gap-1';
-          hintEl.innerHTML = `<i class="ph-fill ph-check-circle"></i> Tự động nhận diện từ ${escapeHtml(match.matchedBy)}: <strong>${escapeHtml(match.province)}</strong>`;
-        }
-      } else if (String(val || '').trim().length >= 2) {
-        if (hintEl) {
-          hintEl.className = 'text-[11px] text-slate-500 mt-1';
-          hintEl.textContent = 'Chưa có sẵn trong bảng mã tự động — bạn có thể tự nhập hoặc chỉnh tên trường bên dưới.';
-        }
-      } else if (hintEl) {
-        hintEl.textContent = '';
-      }
-    }
-
     function renderAuthScreen() {
       const root = document.getElementById('app-root');
       const isLogin = db.authTab === 'login';
@@ -1462,15 +1170,15 @@
                 <div>
                   <h2 class="text-xl font-extrabold text-slate-900">Đăng nhập NỘI TRÚ SỐ</h2>
                   <p class="text-xs sm:text-sm text-slate-500 mt-0.5">
-                    Dùng chung cho học sinh, giáo viên & cán bộ các trường nội trú trên toàn Việt Nam.
+                    Hệ thống tự động mở đúng giao diện theo chức vụ sau khi đăng nhập.
                   </p>
                 </div>
 
                 <div>
-                  <label class="block text-xs font-bold text-slate-700 mb-1.5">Mã học sinh / Tên đăng nhập / Số điện thoại / Email</label>
+                  <label class="block text-xs font-bold text-slate-700 mb-1.5">Tên đăng nhập hoặc Số điện thoại</label>
                   <div class="relative">
                     <i class="ph-bold ph-user text-slate-400 absolute left-3.5 top-3 text-base"></i>
-                    <input id="login-identifier" type="text" required value="${escapeHtml(db.rememberedLogin?.identifier || '')}" placeholder="Nhập mã học sinh, tên đăng nhập hoặc SĐT" class="w-full pl-10 pr-4 py-3 rounded-2xl border border-slate-300 text-sm focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 outline-none" />
+                    <input id="login-identifier" type="text" required value="${escapeHtml(db.rememberedLogin?.identifier || '')}" placeholder="Nhập tên đăng nhập hoặc SĐT" class="w-full pl-10 pr-4 py-3 rounded-2xl border border-slate-300 text-sm focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 outline-none" />
                   </div>
                 </div>
 
@@ -1509,7 +1217,7 @@
                 <div>
                   <h2 class="text-xl font-extrabold text-slate-900">Đăng ký tài khoản NỘI TRÚ SỐ</h2>
                   <p class="text-xs sm:text-sm text-slate-500 mt-0.5">
-                    Phân tách rõ luồng Học sinh (mã học sinh toàn quốc) và Giáo viên/Nhân viên (xác thực OTP).
+                    Chọn đúng nhóm đối tượng để phân luồng và bảo mật thông tin nội trú.
                   </p>
                 </div>
 
@@ -1519,7 +1227,7 @@
                       <span class="font-bold text-sm ${isStudentReg ? 'text-teal-900' : 'text-slate-800'}">1. Học sinh nội trú</span>
                       <i class="ph-bold ph-graduation-cap text-lg ${isStudentReg ? 'text-teal-600' : 'text-slate-400'}"></i>
                     </div>
-                    <p class="text-[11px] text-slate-600 mt-1">Đăng ký bằng Mã học sinh toàn quốc & tự điền trường</p>
+                    <p class="text-[11px] text-slate-600 mt-1">Điền Khối, Lớp, Khu ở, Số phòng, Số giường</p>
                   </button>
 
                   <button type="button" onclick="setRegisterGroup('staff')" class="p-3 rounded-2xl border text-left transition ${!isStudentReg ? 'border-indigo-600 bg-indigo-50/80 ring-2 ring-indigo-500/20' : 'border-slate-200 hover:border-slate-300 bg-white'}">
@@ -1527,36 +1235,24 @@
                       <span class="font-bold text-sm ${!isStudentReg ? 'text-indigo-900' : 'text-slate-800'}">2. Cán bộ, GV & Nhân viên</span>
                       <i class="ph-bold ph-shield-check text-lg ${!isStudentReg ? 'text-indigo-600' : 'text-slate-400'}"></i>
                     </div>
-                    <p class="text-[11px] text-slate-600 mt-1">Xác thực OTP qua Email / SĐT & chặn đăng ký nhầm</p>
+                    <p class="text-[11px] text-slate-600 mt-1">Chọn chức vụ, phạm vi & Mã xác thực nội bộ</p>
                   </button>
                 </div>
 
                 ${isStudentReg ? `
                   <form onsubmit="handleStudentRegister(event)" class="space-y-3">
                     <div>
-                      <label class="block text-xs font-bold text-slate-700 mb-1">Mã học sinh (toàn quốc)</label>
-                      <input id="reg-hs-code" type="text" required oninput="handleStudentCodeInput(this.value)" placeholder="VD: 4601234567 hoặc DTNT-HUE-01 (tự điền trường)" class="w-full px-3.5 py-2.5 rounded-xl border border-teal-400 bg-teal-50/30 text-sm font-semibold outline-none focus:ring-2 focus:ring-teal-500" />
-                      <div id="reg-hs-school-hint"></div>
-                    </div>
-
-                    <div>
-                      <label class="block text-xs font-bold text-slate-700 mb-1">Trường đang học & lưu trú (tự động điền khi nhập mã)</label>
-                      <input id="reg-hs-school" type="text" required placeholder="Tên trường nội trú sẽ tự hiện hoặc bạn có thể nhập" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm outline-none focus:ring-2 focus:ring-teal-500" />
-                    </div>
-
-                    <div>
-                      <label class="block text-xs font-bold text-slate-700 mb-1">Họ và tên học sinh</label>
+                      <label class="block text-xs font-bold text-slate-700 mb-1">Họ và tên</label>
                       <input id="reg-hs-name" type="text" required placeholder="Nhập họ và tên học sinh" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm outline-none focus:ring-2 focus:ring-teal-500" />
                     </div>
-
                     <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div>
+                        <label class="block text-xs font-bold text-slate-700 mb-1">Tên đăng nhập / SĐT</label>
+                        <input id="reg-hs-user" type="text" required placeholder="Nhập tên đăng nhập hoặc SĐT" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm outline-none focus:ring-2 focus:ring-teal-500" />
+                      </div>
                       <div>
                         <label class="block text-xs font-bold text-slate-700 mb-1">Mật khẩu</label>
                         <input id="reg-hs-pass" type="password" required minlength="6" placeholder="Ít nhất 6 ký tự" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm outline-none focus:ring-2 focus:ring-teal-500" />
-                      </div>
-                      <div>
-                        <label class="block text-xs font-bold text-slate-700 mb-1">Số điện thoại (tùy chọn)</label>
-                        <input id="reg-hs-phone" type="text" placeholder="VD: 0912345678" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm outline-none focus:ring-2 focus:ring-teal-500" />
                       </div>
                     </div>
 
@@ -1564,12 +1260,8 @@
                       <div>
                         <label class="block text-xs font-bold text-slate-700 mb-1">Khối</label>
                         <select id="reg-hs-khoi" class="w-full px-3 py-2.5 rounded-xl border border-slate-300 text-sm bg-white outline-none focus:ring-2 focus:ring-teal-500">
-                          <option value="Khối 6">Khối 6</option>
-                          <option value="Khối 7">Khối 7</option>
-                          <option value="Khối 8">Khối 8</option>
-                          <option value="Khối 9">Khối 9</option>
                           <option value="Khối 10">Khối 10</option>
-                          <option value="Khối 11" selected>Khối 11</option>
+                          <option value="Khối 11">Khối 11</option>
                           <option value="Khối 12">Khối 12</option>
                         </select>
                       </div>
@@ -1596,7 +1288,7 @@
 
                     <div class="bg-amber-50 border border-amber-200/80 rounded-xl p-2.5 text-[11px] text-amber-900 flex items-start gap-2">
                       <i class="ph-fill ph-lock-key text-amber-600 text-sm mt-0.5 shrink-0"></i>
-                      <span>Bạn sẽ dùng chính <strong>Mã học sinh</strong> để đăng nhập. Quyền <strong>Trưởng phòng</strong> do Giáo viên quản nhiệm cấp.</span>
+                      <span>Quyền <strong>Trưởng phòng</strong> không tự chọn khi đăng ký; chỉ Giáo viên quản nhiệm mới cấp quyền này cho học sinh trong phòng.</span>
                     </div>
 
                     <button type="submit" class="w-full py-3.5 rounded-2xl bg-teal-600 hover:bg-teal-700 text-white font-bold text-sm shadow-md shadow-teal-600/20 transition">
@@ -1606,36 +1298,17 @@
                 ` : `
                   <form onsubmit="handleStaffRegister(event)" class="space-y-3">
                     <div>
-                      <label class="block text-xs font-bold text-slate-700 mb-1">Họ và tên cán bộ / giáo viên / nhân viên</label>
-                      <input id="reg-st-name" type="text" required placeholder="Nhập họ và tên" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm outline-none focus:ring-2 focus:ring-indigo-500" />
+                      <label class="block text-xs font-bold text-slate-700 mb-1">Họ và tên</label>
+                      <input id="reg-st-name" type="text" required placeholder="Nhập họ và tên cán bộ / giáo viên / nhân viên" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm outline-none focus:ring-2 focus:ring-indigo-500" />
                     </div>
-
-                    <div>
-                      <label class="block text-xs font-bold text-slate-700 mb-1">Trường / Đơn vị công tác</label>
-                      <input id="reg-st-school" type="text" required placeholder="VD: Trường PT DTNT Tỉnh Lào Cai..." class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm outline-none focus:ring-2 focus:ring-indigo-500" />
-                    </div>
-
                     <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
                       <div>
-                        <label class="block text-xs font-bold text-slate-700 mb-1">Email (Gmail) hoặc SĐT nhận mã OTP</label>
-                        <input id="reg-st-contact" type="text" required placeholder="VD: ten@truong.edu.vn hoặc 0912..." class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm outline-none focus:ring-2 focus:ring-indigo-500" />
+                        <label class="block text-xs font-bold text-slate-700 mb-1">Tên đăng nhập / SĐT</label>
+                        <input id="reg-st-user" type="text" required placeholder="Nhập tên đăng nhập hoặc SĐT" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm outline-none focus:ring-2 focus:ring-indigo-500" />
                       </div>
                       <div>
                         <label class="block text-xs font-bold text-slate-700 mb-1">Mật khẩu</label>
                         <input id="reg-st-pass" type="password" required minlength="6" placeholder="Ít nhất 6 ký tự" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm outline-none focus:ring-2 focus:ring-indigo-500" />
-                      </div>
-                    </div>
-
-                    <div class="space-y-2 p-3 rounded-2xl bg-indigo-50/60 border border-indigo-200/80">
-                      <label class="block text-xs font-bold text-indigo-950">Xác thực OTP dành riêng cho Giáo viên & Nhân viên</label>
-                      <div class="flex gap-2">
-                        <input id="reg-st-otp" type="text" required maxlength="6" placeholder="Nhập mã OTP 6 số" class="flex-1 px-3.5 py-2 rounded-xl border border-indigo-300 bg-white text-sm font-bold tracking-widest outline-none focus:ring-2 focus:ring-indigo-500" />
-                        <button type="button" onclick="sendStaffVerificationOtp()" class="px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold shrink-0">
-                          Gửi mã OTP
-                        </button>
-                      </div>
-                      <div id="staff-otp-status" class="text-[11px] text-slate-600">
-                        Hệ thống sẽ chặn nếu phát hiện thông tin đăng ký thuộc về tài khoản Học sinh, kể cả khi nhập đúng OTP.
                       </div>
                     </div>
 
@@ -1649,6 +1322,7 @@
                           <option value="tamly">Y tế & Tư vấn tâm lý — Tư vấn tâm lý</option>
                           <option value="bepan">Nhà ăn & Cơ sở vật chất — Bếp ăn</option>
                           <option value="baotri">Nhà ăn & Cơ sở vật chất — Bảo trì</option>
+                          <option value="bgh">Ban Giám hiệu</option>
                         </select>
                       </div>
 
@@ -1663,18 +1337,13 @@
                       </div>
                     </div>
 
-                    <div class="bg-slate-50 border border-slate-200 rounded-xl p-2.5 text-[11px] text-slate-700 flex items-start gap-2">
-                      <i class="ph-fill ph-shield-warning text-indigo-600 text-sm mt-0.5 shrink-0"></i>
-                      <span>
-                        <label class="inline-flex items-start gap-2 cursor-pointer">
-                          <input id="reg-st-confirm-role" type="checkbox" required class="mt-0.5 accent-indigo-600 rounded" />
-                          <span>Tôi xác nhận mình là <strong>Cán bộ / Giáo viên / Nhân viên</strong> nhà trường (không phải học sinh đăng ký nhầm).</span>
-                        </label>
-                      </span>
+                    <div>
+                      <label class="block text-xs font-bold text-slate-700 mb-1">Mã xác thực nội bộ</label>
+                      <input id="reg-st-code" type="text" required placeholder="Nhập mã xác thực nội bộ" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm outline-none focus:ring-2 focus:ring-indigo-500" />
                     </div>
 
                     <button type="submit" class="w-full py-3.5 rounded-2xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-sm shadow-md shadow-indigo-600/20 transition">
-                      Xác thực OTP & Kích hoạt tài khoản
+                      Xác thực & Kích hoạt tài khoản
                     </button>
                   </form>
                 `}
@@ -1713,6 +1382,12 @@
       if (zoneInput) zoneInput.required = isQn;
     }
 
+    function isValidStaffCode(codeInput) {
+      const cleaned = String(codeInput || '').trim().toUpperCase();
+      if (!cleaned) return false;
+      return INTERNAL_STAFF_CODES.some(validCode => validCode.toUpperCase() === cleaned);
+    }
+
     function inferRoleFromLabelOrRow(row, rawGroup, rawSubRole, scopeClass, scopeZone, roleLabel) {
       const lbl = String(roleLabel || '').toLowerCase();
       let group = rawGroup || null;
@@ -1725,7 +1400,7 @@
           subRole = 'gvcn';
           if (!cls) {
             const m = String(roleLabel || '').match(/\(([^)]+)\)/);
-            if (m && m[1]) cls = normalizeClassName(m[1]);
+            if (m && m[1]) cls = m[1].trim().toUpperCase();
           }
         } else if (lbl.includes('quản nhiệm')) {
           subRole = 'quannhiem';
@@ -1783,8 +1458,6 @@
         id: String(row.id),
         name: row.name || row.full_name || row.username || 'Người dùng',
         username: String(row.username || '').trim(),
-        studentCode: row.studentCode || row.student_code || (inferred.group === 'student' ? String(row.username || '').trim() : ''),
-        schoolName: row.schoolName || row.school_name || 'Trường PT Nội trú (Toàn quốc)',
         password: String(row.password || ''),
         group: inferred.group,
         subRole: inferred.subRole,
@@ -1814,14 +1487,14 @@
         if (Array.isArray(data)) {
           const normalized = data.map(normalizeSupabaseUserRow);
 
-          const localOnly = (db.users || []).filter(
-            localU => !normalized.some(
+          const localPendingOnly = (db.users || []).filter(
+            localU => localU._pendingCloud && !normalized.some(
               cloudU =>
                 String(cloudU.id) === String(localU.id) ||
                 cloudU.username.toLowerCase() === String(localU.username || '').toLowerCase()
             )
           );
-          db.users = [...normalized, ...localOnly];
+          db.users = [...normalized, ...localPendingOnly];
 
           const devSession = loadDeviceSession();
           if (devSession && Object.prototype.hasOwnProperty.call(devSession, 'userId')) {
@@ -1844,9 +1517,9 @@
 
       const payload = {
         id: userObj.id,
-        auth_id: userObj.auth_id ?? null,
         name: userObj.name,
         username: userObj.username,
+        password: userObj.password,
         group: userObj.group,
         subRole: userObj.subRole ?? null,
         roleLabel: userObj.roleLabel ?? null,
@@ -1861,9 +1534,41 @@
         approved: userObj.approved !== false
       };
 
-      const res = await sb.from('users').insert([payload]).select();
+      let res = await sb.from('users').insert([payload]).select();
       if (res.error) {
-        return { ok: false, errorMessage: res.error.message };
+        // Thử lại lần 1: chỉ dùng các cột cơ bản phổ biến (id, name, username, password, role_label / roleLabel)
+        const basePayload = {
+          id: userObj.id,
+          name: userObj.name,
+          username: userObj.username,
+          password: userObj.password
+        };
+        const fallback1 = await sb.from('users').insert([{ ...basePayload, roleLabel: userObj.roleLabel || userObj.group || 'user' }]).select();
+        if (!fallback1.error) {
+          return { ok: true, data: fallback1.data };
+        }
+
+        // Thử lại lần 2: dùng tên cột snake_case nếu bảng trên Supabase tạo theo chuẩn snake_case
+        const snakePayload = {
+          id: userObj.id,
+          name: userObj.name,
+          username: userObj.username,
+          password: userObj.password,
+          role_label: userObj.roleLabel || userObj.group || 'user'
+        };
+        const fallback2 = await sb.from('users').insert([snakePayload]).select();
+        if (!fallback2.error) {
+          return { ok: true, data: fallback2.data };
+        }
+
+        // Thử lại lần 3: chỉ gửi (id, name, username, password) nếu bảng chỉ có 4 cột cốt lõi này
+        const minimalPayload = { ...basePayload };
+        const fallback3 = await sb.from('users').insert([minimalPayload]).select();
+        if (!fallback3.error) {
+          return { ok: true, data: fallback3.data };
+        }
+
+        return { ok: false, errorMessage: fallback3.error.message || fallback2.error.message || res.error.message };
       }
 
       return { ok: true, data: res.data };
@@ -1875,44 +1580,39 @@
       const password = document.getElementById('login-password').value;
       const remember = document.getElementById('login-remember').checked;
 
-      const sb = window.smartdormSupabase;
-      if (!sb) {
-        showToast('Chưa khởi tạo kết nối Supabase.', 'error');
-        return;
-      }
+      await syncUsersFromSupabase();
 
-      const email = toAuthEmail(identifier);
-      const { data: authData, error: authErr } = await sb.auth.signInWithPassword({ email, password });
-      if (authErr || !authData?.user) {
-        showToast('Đăng nhập thất bại: ' + (authErr?.message || 'Sai tài khoản hoặc mật khẩu.'), 'error');
-        return;
-      }
+      let found = db.users.find(
+        u => String(u.username || '').trim().toLowerCase() === identifier.toLowerCase() && String(u.password || '') === password
+      );
 
-      let found = null;
-      const { data: profile, error: profErr } = await sb
-        .from('users')
-        .select('*')
-        .eq('auth_id', authData.user.id)
-        .maybeSingle();
-
-      if (!profErr && profile) {
-        found = normalizeSupabaseUserRow(profile);
-        if (!db.users.some(u => String(u.id) === String(found.id))) {
-          db.users.push(found);
+      // Truy vấn trực tiếp trên Supabase theo username nếu chưa có trong danh sách
+      if (!found && window.smartdormSupabase) {
+        try {
+          const { data, error } = await window.smartdormSupabase
+            .from('users')
+            .select('*')
+            .ilike('username', identifier);
+          if (!error && Array.isArray(data) && data.length > 0) {
+            const matchedRow = data.find(r => String(r.password || '') === password);
+            if (matchedRow) {
+              found = normalizeSupabaseUserRow(matchedRow);
+              if (!db.users.some(u => String(u.id) === String(found.id))) {
+                db.users.push(found);
+              }
+            }
+          }
+        } catch (qErr) {
+          console.warn('Lỗi truy vấn đăng nhập trực tiếp:', qErr);
         }
       }
 
       if (!found) {
-        showToast('Đăng nhập Auth thành công nhưng chưa có hồ sơ trong bảng users.', 'warning');
+        showToast('Không tìm thấy tài khoản hoặc mật khẩu chưa đúng trên hệ thống. Hãy kiểm tra tên đăng nhập/mật khẩu hoặc đăng ký mới.', 'error');
         return;
       }
 
-      await syncUsersFromSupabase();
-      await syncRecordsFromSupabase();
-      await syncMealMenusFromSupabase();
-
-      // Chỉ ghi nhớ tên đăng nhập, KHÔNG lưu mật khẩu vào localStorage
-      db.rememberedLogin = remember ? { identifier, password: '' } : { identifier: '', password: '' };
+      db.rememberedLogin = remember ? { identifier, password } : { identifier: '', password: '' };
       db.currentUserId = found.id;
       db.activeStudentTab = 'home';
       db.activeStudentModule = null;
@@ -1924,52 +1624,27 @@
 
     async function handleStudentRegister(e) {
       e.preventDefault();
-      const studentCode = document.getElementById('reg-hs-code').value.trim().toUpperCase();
-      const schoolName = document.getElementById('reg-hs-school').value.trim();
       const name = document.getElementById('reg-hs-name').value.trim();
+      const username = document.getElementById('reg-hs-user').value.trim();
       const password = document.getElementById('reg-hs-pass').value;
-      const phone = (document.getElementById('reg-hs-phone')?.value || '').trim();
       const khoi = document.getElementById('reg-hs-khoi').value;
-      const lop = normalizeClassName(document.getElementById('reg-hs-lop').value);
+      const lop = document.getElementById('reg-hs-lop').value.trim();
       const khu = document.getElementById('reg-hs-khu').value.trim();
       const phong = document.getElementById('reg-hs-phong').value.trim();
       const giuong = document.getElementById('reg-hs-giuong').value.trim();
 
-      if (!studentCode || !schoolName) {
-        showToast('Vui lòng nhập Mã học sinh và xác nhận Trường đang học & lưu trú.', 'warning');
-        return;
-      }
-
       await syncUsersFromSupabase();
 
-      if (db.users.some(u =>
-        String(u.username || '').trim().toLowerCase() === studentCode.toLowerCase() ||
-        String(u.studentCode || '').trim().toLowerCase() === studentCode.toLowerCase()
-      )) {
-        showToast('Mã học sinh này đã được đăng ký trên hệ thống.', 'warning');
+      if (db.users.some(u => u.username.toLowerCase() === username.toLowerCase())) {
+        showToast('Tên đăng nhập hoặc SĐT này đã tồn tại.', 'warning');
         return;
-      }
-
-      const sb = window.smartdormSupabase;
-      let authUserId = null;
-      if (sb) {
-        const authEmail = toAuthEmail(studentCode);
-        const { data: authData, error: authErr } = await sb.auth.signUp({ email: authEmail, password });
-        if (authErr || !authData?.user) {
-          showToast('Không tạo được tài khoản Supabase Auth: ' + (authErr?.message || ''), 'error');
-          return;
-        }
-        authUserId = authData.user.id;
       }
 
       const newUser = {
         id: 'hs_' + Date.now() + '_' + Math.random().toString(36).slice(2, 5),
-        auth_id: authUserId,
         name,
-        username: studentCode,
-        studentCode,
-        phone,
-        schoolName,
+        username,
+        password,
         group: 'student',
         roleLabel: 'Học sinh nội trú',
         khoi,
@@ -1983,82 +1658,54 @@
 
       const insRes = await insertUserToSupabase(newUser);
       if (!insRes.ok) {
-        console.warn('Lưu tài khoản local (Supabase lỗi):', insRes.errorMessage);
+        console.error('Lỗi lưu tài khoản lên Supabase:', insRes.errorMessage);
+        showToast('Không lưu được tài khoản lên Supabase (kiểm tra bảng users & quyền RLS): ' + insRes.errorMessage, 'error');
+        return;
       }
 
       db.users.push(newUser);
       db.currentUserId = newUser.id;
       db.activeStudentTab = 'home';
       db.activeStudentModule = null;
-      addAuditLog(`${name} (HS ${studentCode})`, `Đăng ký tại ${schoolName} • ${lop} • ${khu} – ${phong} – ${giuong}`, 'Hồ sơ');
+      addAuditLog(`${name} (Học sinh)`, `Đăng ký hồ sơ ${lop} • ${khu} – ${phong} – ${giuong}`, 'Hồ sơ');
       saveDatabase(db, true, true);
-      showToast(`Đã kích hoạt tài khoản Học sinh tại ${schoolName}!`, 'success');
+      showToast('Đã kích hoạt tài khoản Học sinh nội trú!', 'success');
       renderApp();
     }
 
     async function handleStaffRegister(e) {
       e.preventDefault();
       const name = document.getElementById('reg-st-name').value.trim();
-      const schoolName = document.getElementById('reg-st-school').value.trim();
-      const contact = document.getElementById('reg-st-contact').value.trim();
+      const username = document.getElementById('reg-st-user').value.trim();
       const password = document.getElementById('reg-st-pass').value;
-      const otpInput = document.getElementById('reg-st-otp').value.trim();
       const role = document.getElementById('reg-st-role').value;
-      const confirmRole = document.getElementById('reg-st-confirm-role')?.checked;
+      const codeInput = document.getElementById('reg-st-code').value.trim();
 
-      if (!name || !schoolName || !contact || !password) {
-        showToast('Vui lòng điền đầy đủ thông tin cán bộ/giáo viên.', 'warning');
-        return;
-      }
-
-      if (!confirmRole) {
-        showToast('Bạn cần tích xác nhận mình là Cán bộ / Giáo viên / Nhân viên nhà trường.', 'warning');
+      if (!name || !username || !password) {
+        showToast('Vui lòng nhập đầy đủ Họ tên, Tên đăng nhập/SĐT và Mật khẩu.', 'warning');
         return;
       }
 
-      // 1. Chặn tuyệt đối nếu phát hiện học sinh đăng ký nhầm (kể cả có OTP)
-      const lowerContact = contact.toLowerCase();
-      const isExistingStudent = (db.users || []).some(
-        u => u.group === 'student' && (
-          String(u.username || '').trim().toLowerCase() === lowerContact ||
-          String(u.studentCode || '').trim().toLowerCase() === lowerContact ||
-          String(u.phone || '').trim().toLowerCase() === lowerContact
-        )
-      );
-      if (isExistingStudent) {
-        showToast('CHẶN BẢO MẬT: Tài khoản Học sinh không được phép đăng ký vai trò Giáo viên / Nhân viên kể cả khi có mã OTP!', 'error');
-        return;
-      }
-
-      // 2. Xác thực OTP 6 số
-      if (!staffOtpState.code || staffOtpState.contact !== lowerContact) {
-        showToast('Vui lòng bấm "Gửi mã OTP" tới đúng Email / SĐT này trước khi kích hoạt.', 'warning');
-        return;
-      }
-      if (Date.now() > staffOtpState.expiresAt) {
-        showToast('Mã OTP đã hết hạn (quá 5 phút). Vui lòng bấm gửi lại mã mới.', 'warning');
-        return;
-      }
-      if (otpInput !== staffOtpState.code) {
-        showToast('Mã OTP xác thực chưa đúng. Vui lòng kiểm tra lại.', 'error');
+      if (!isValidStaffCode(codeInput)) {
+        showToast('Mã xác thực nội bộ chưa đúng. Hãy thử lại hoặc kiểm tra mã nội bộ của trường.', 'error');
         return;
       }
 
       await syncUsersFromSupabase();
 
       const duplicated = db.users.some(
-        u => String(u.username || '').trim().toLowerCase() === lowerContact
+        u => String(u.username || '').trim().toLowerCase() === username.toLowerCase()
       );
       if (duplicated) {
-        showToast('Email / SĐT này đã tồn tại trên hệ thống.', 'warning');
+        showToast('Tên đăng nhập hoặc SĐT này đã tồn tại trên hệ thống.', 'warning');
         return;
       }
 
-      const rawClass = normalizeClassName(document.getElementById('reg-st-class')?.value || '');
+      const rawClass = (document.getElementById('reg-st-class')?.value || '').trim();
       const rawZone = (document.getElementById('reg-st-zone')?.value || '').trim();
 
       if (role === 'gvcn' && !rawClass) {
-        showToast('Vui lòng nhập lớp chủ nhiệm (VD: 11A1).', 'warning');
+        showToast('Vui lòng nhập lớp chủ nhiệm (VD: 11A1 hoặc 11B2).', 'warning');
         return;
       }
       if (role === 'quannhiem' && !rawZone) {
@@ -2066,9 +1713,12 @@
         return;
       }
 
+      const scopeClass = rawClass ? rawClass.toUpperCase() : null;
+      const scopeZone = rawZone || null;
+
       const roleMeta = {
-        gvcn: { group: 'teacher', subRole: 'gvcn', label: `Giáo viên chủ nhiệm (${rawClass})`, scopeClass: rawClass },
-        quannhiem: { group: 'teacher', subRole: 'quannhiem', label: `Giáo viên quản nhiệm (${rawZone})`, scopeZone: rawZone },
+        gvcn: { group: 'teacher', subRole: 'gvcn', label: `Giáo viên chủ nhiệm (${scopeClass})`, scopeClass },
+        quannhiem: { group: 'teacher', subRole: 'quannhiem', label: `Giáo viên quản nhiệm (${scopeZone})`, scopeZone },
         yte: { group: 'care', subRole: 'yte', label: 'Y tế học đường' },
         tamly: { group: 'care', subRole: 'tamly', label: 'Tư vấn tâm lý học đường' },
         bepan: { group: 'logistics', subRole: 'bepan', label: 'Nhà ăn nội trú' },
@@ -2077,24 +1727,11 @@
       };
 
       const meta = roleMeta[role] || roleMeta.gvcn;
-      const sb = window.smartdormSupabase;
-      let authUserId = null;
-      if (sb) {
-        const authEmail = toAuthEmail(contact);
-        const { data: authData, error: authErr } = await sb.auth.signUp({ email: authEmail, password });
-        if (authErr || !authData?.user) {
-          showToast('Không tạo được tài khoản Supabase Auth: ' + (authErr?.message || ''), 'error');
-          return;
-        }
-        authUserId = authData.user.id;
-      }
-
       const newStaff = {
         id: role + '_' + Date.now() + '_' + Math.random().toString(36).slice(2, 5),
-        auth_id: authUserId,
         name,
-        username: contact,
-        schoolName,
+        username,
+        password,
         group: meta.group,
         subRole: meta.subRole,
         roleLabel: meta.label,
@@ -2103,19 +1740,18 @@
         approved: true
       };
 
-      // Xóa OTP sau khi dùng xong
-      staffOtpState = { code: null, contact: null, expiresAt: 0, verified: true };
-
       const insRes = await insertUserToSupabase(newStaff);
       if (!insRes.ok) {
-        console.warn('Lưu cán bộ local (Supabase lỗi):', insRes.errorMessage);
+        console.error('Lỗi lưu tài khoản cán bộ/GV lên Supabase:', insRes.errorMessage);
+        showToast('Không lưu được tài khoản lên Supabase: ' + insRes.errorMessage, 'error');
+        return;
       }
 
       db.users.push(newStaff);
       db.currentUserId = newStaff.id;
-      addAuditLog(`${name} (${meta.label})`, `Xác thực OTP & đăng ký tại ${schoolName}`, 'Phân quyền');
+      addAuditLog(`${name} (${meta.label})`, 'Đăng ký & kích hoạt tài khoản giáo viên/cán bộ', 'Phân quyền');
       saveDatabase(db, true, true);
-      showToast(`Đã xác thực OTP & kích hoạt tài khoản ${meta.label}!`, 'success');
+      showToast(`Đã kích hoạt tài khoản ${meta.label}!`, 'success');
       renderApp();
     }
 
@@ -2186,8 +1822,7 @@
 
     function renderStudentPortal(user) {
       const root = document.getElementById('app-root');
-      const todayIso = getLocalTodayIso();
-      const todayCheckin = db.healthCheckins.find(h => h.studentId === user.id && (!h.dateIso || h.dateIso === todayIso));
+      const todayCheckin = db.healthCheckins.find(h => h.studentId === user.id);
 
       const desktopTabs = `
         <div class="hidden sm:flex items-center justify-between gap-3 mb-4 bg-white p-2 rounded-2xl border border-slate-200/80 shadow-sm">
@@ -2208,7 +1843,7 @@
             </button>
           </div>
           <span class="text-xs text-slate-500 pr-2">
-            Mã HS: <strong class="text-slate-700">${escapeHtml(user.studentCode || user.username)}</strong> • <strong class="text-slate-700">${escapeHtml(user.lop)}</strong>
+            Hồ sơ: <strong class="text-slate-700">${escapeHtml(user.khoi)} • ${escapeHtml(user.lop)}</strong>
           </span>
         </div>
       `;
@@ -2221,11 +1856,6 @@
                 <span class="text-xs font-bold px-2.5 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200/60">
                   ${escapeHtml(user.roleLabel)}
                 </span>
-                ${user.schoolName ? `
-                  <span class="text-xs font-semibold px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-700">
-                    ${escapeHtml(user.schoolName)}
-                  </span>
-                ` : ''}
                 ${user.isRoomLeader ? `
                   <span class="text-xs font-bold px-2.5 py-0.5 rounded-full bg-teal-50 text-teal-700 border border-teal-200">
                     <i class="ph-bold ph-crown"></i> Trưởng phòng
@@ -2345,7 +1975,7 @@
             <div>
               <h3 class="font-extrabold text-base text-slate-900">Xin nghỉ tự quản</h3>
               <p class="text-xs text-slate-600 mt-1 leading-relaxed">
-                Gửi đơn xin nghỉ giờ tự quản buổi tối/chiều và theo dõi trạng thái duyệt của GVCN.
+                Gửi đơn xin nghỉ giờ tự quản buổi tối/cuối tuần và theo dõi trạng thái duyệt của GVCN.
               </p>
             </div>
             <div class="flex items-center justify-between text-xs font-bold text-sky-700 pt-2 border-t border-slate-100">
@@ -2392,27 +2022,6 @@
             </div>
             <div class="flex items-center justify-between text-xs font-bold text-indigo-700 pt-2 border-t border-slate-100">
               <span>Gửi phiếu báo hỏng</span>
-              <i class="ph-bold ph-arrow-right"></i>
-            </div>
-          </button>
-
-          <button onclick="openStudentModule('menu')" class="card-hover text-left bg-white rounded-3xl p-5 border border-slate-200/80 hover:border-orange-400 flex flex-col justify-between gap-4">
-            <div class="flex items-start justify-between gap-3">
-              <div class="w-12 h-12 rounded-2xl bg-orange-50 text-orange-700 flex items-center justify-center border border-orange-200/60">
-                <i class="ph-duotone ph-calendar-dots text-2xl"></i>
-              </div>
-              <span class="text-xs font-bold px-2.5 py-1 rounded-full bg-orange-50 text-orange-800">
-                Ngày • Tuần • Tháng
-              </span>
-            </div>
-            <div>
-              <h3 class="font-extrabold text-base text-slate-900">Thực đơn ăn & lịch đổi món</h3>
-              <p class="text-xs text-slate-600 mt-1 leading-relaxed">
-                Xem bữa trưa (10:45–12:00), bữa chiều (16:45–18:00) và dấu hiệu thay đổi món.
-              </p>
-            </div>
-            <div class="flex items-center justify-between text-xs font-bold text-orange-700 pt-2 border-t border-slate-100">
-              <span>Tra cứu theo ngày, tuần, tháng</span>
               <i class="ph-bold ph-arrow-right"></i>
             </div>
           </button>
@@ -2586,7 +2195,7 @@
       if (mod === 'kitchen') {
         const myPorridge = db.porridgeRequests.filter(p => p.studentId === user.id);
         const myCuts = db.mealCuts.filter(m => m.studentId === user.id);
-        const defaultDate = getLocalTodayIso();
+        const defaultDate = new Date().toISOString().slice(0, 10);
 
         return backBtn + `
           <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
@@ -2839,13 +2448,9 @@
         `;
       }
 
-      if (mod === 'menu') {
-        return backBtn + renderMealMenuViewer(user, { showKitchenJump: true });
-      }
-
       if (mod === 'self_study_leave') {
         const myLeaves = (db.selfStudyLeaves || []).filter(l => l.studentId === user.id);
-        const todayIso = getLocalTodayIso();
+        const todayIso = new Date().toISOString().slice(0, 10);
 
         return backBtn + `
           <div class="bg-white rounded-3xl p-5 border border-slate-200/80 shadow-sm space-y-5">
@@ -2855,7 +2460,7 @@
               </span>
               <h3 class="text-lg font-extrabold text-slate-900 mt-1">Xin nghỉ tự quản</h3>
               <p class="text-xs text-slate-500">
-                Tự động gắn: <strong>${escapeHtml(user.lop)} • ${escapeHtml(user.khu)} – Phòng ${escapeHtml(user.phong)} – Giường ${escapeHtml(user.giuong)}</strong>. Đơn sẽ gửi tới GVCN lớp <strong>${escapeHtml(user.lop)}</strong> xét duyệt.
+                Tự động gắn: <strong>${escapeHtml(user.lop)} • ${escapeHtml(user.khu)} – Phòng ${escapeHtml(user.phong)} – Giường ${escapeHtml(user.giuong)}</strong>. Đơn sẽ gửi tới GVCN lớp chủ nhiệm xét duyệt.
               </p>
             </div>
 
@@ -2935,7 +2540,7 @@
             <h4 class="text-xs font-bold uppercase tracking-wider text-slate-500 mb-2.5">Trạng thái check-in trong phòng</h4>
             <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
               ${roommates.length ? roommates.map(rm => {
-                const checked = db.healthCheckins.some(h => h.studentId === rm.id && (!h.dateIso || h.dateIso === getLocalTodayIso()));
+                const checked = db.healthCheckins.some(h => h.studentId === rm.id);
                 return `
                   <div class="p-3.5 rounded-2xl border border-slate-200 flex items-center justify-between gap-2">
                     <div>
@@ -2945,7 +2550,7 @@
                     ${checked ? `
                       <span class="px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 text-xs font-bold">Đã check-in</span>
                     ` : `
-                      <button onclick="remindRoommateCheckin('${escapeJsAttr(rm.name)}', '${escapeJsAttr(rm.giuong)}')" class="px-2.5 py-1 rounded-xl bg-amber-100 hover:bg-amber-200 text-amber-900 text-xs font-bold">
+                      <button onclick="remindRoommateCheckin('${escapeHtml(rm.name)}', '${escapeHtml(rm.giuong)}')" class="px-2.5 py-1 rounded-xl bg-amber-100 hover:bg-amber-200 text-amber-900 text-xs font-bold">
                         Chưa check-in • Nhắc
                       </button>
                     `}
@@ -3034,8 +2639,7 @@
     function openEditDormModal() {
       const u = getCurrentUser();
       if (!u || u.group !== 'student') return;
-      document.getElementById('edit-school').value = u.schoolName || '';
-      document.getElementById('edit-khoi').value = u.khoi || 'Khối 11';
+      document.getElementById('edit-khoi').value = u.khoi || 'Khối 10';
       document.getElementById('edit-lop').value = u.lop || '';
       document.getElementById('edit-khu').value = u.khu || '';
       document.getElementById('edit-phong').value = u.phong || '';
@@ -3051,17 +2655,16 @@
       e.preventDefault();
       const u = getCurrentUser();
       if (!u) return;
-      u.schoolName = document.getElementById('edit-school').value.trim();
       u.khoi = document.getElementById('edit-khoi').value;
-      u.lop = normalizeClassName(document.getElementById('edit-lop').value);
+      u.lop = document.getElementById('edit-lop').value.trim();
       u.khu = document.getElementById('edit-khu').value.trim();
       u.phong = document.getElementById('edit-phong').value.trim();
       u.giuong = document.getElementById('edit-giuong').value.trim();
 
-      addAuditLog(`${u.name} (HS)`, `Cập nhật hồ sơ thành ${u.schoolName} • ${u.lop} • ${u.khu} – ${u.phong} – ${u.giuong}`, 'Hồ sơ');
+      addAuditLog(`${u.name} (HS)`, `Cập nhật hồ sơ thành ${u.lop} • ${u.khu} – ${u.phong} – ${u.giuong}`, 'Hồ sơ');
       saveDatabase(db, true, true);
       closeEditDormModal();
-      showToast('Đã cập nhật thông tin trường, lớp & chỗ ở!', 'success');
+      showToast('Đã cập nhật thông tin lớp & chỗ ở!', 'success');
       renderApp();
     }
 
@@ -3083,12 +2686,10 @@
         id: 'hc_' + Date.now() + '_' + Math.random().toString(36).slice(2, 5),
         studentId: user.id,
         studentName: user.name,
-        schoolName: user.schoolName || '',
-        lop: normalizeClassName(user.lop),
+        lop: user.lop,
         khu: user.khu,
         phong: user.phong,
         giuong: user.giuong,
-        dateIso: getLocalTodayIso(),
         timeStr: getNowTimeStr(),
         bodyStatus,
         symptoms,
@@ -3112,7 +2713,7 @@
       }
     }
 
-    async function submitPorridgeRequest(e) {
+    function submitPorridgeRequest(e) {
       e.preventDefault();
       const user = getCurrentUser();
       const meal = document.getElementById('pr-meal').value;
@@ -3120,12 +2721,11 @@
       const pickupNote = document.getElementById('pr-pickup-note')?.value.trim() || '';
       const medicalNotePrivate = document.getElementById('pr-medical-note').value.trim();
 
-      const item = {
+      db.porridgeRequests.unshift({
         id: 'pr_' + Date.now() + '_' + Math.random().toString(36).slice(2, 5),
         studentId: user.id,
         studentName: user.name,
-        schoolName: user.schoolName || '',
-        lop: normalizeClassName(user.lop),
+        lop: user.lop,
         khu: user.khu,
         phong: user.phong,
         giuong: user.giuong,
@@ -3136,17 +2736,15 @@
         healthStatus: 'Chờ Y tế xác nhận',
         kitchenStatus: 'Chờ chuẩn bị',
         createdAt: getNowTimeStr()
-      };
+      });
 
-      db.porridgeRequests.unshift(item);
-      await pushRecordToSupabase('porridgeRequests', item);
       addAuditLog(`${user.name} (HS)`, `Đăng ký suất cháo bữa ${meal} (${pickupMethod})`, 'Bếp ăn');
       saveDatabase(db, true, true);
       showToast('Đã gửi đăng ký suất cháo!', 'success');
       renderApp();
     }
 
-    async function submitMealCut(e) {
+    function submitMealCut(e) {
       e.preventDefault();
       const user = getCurrentUser();
       const fromDate = document.getElementById('mc-from').value;
@@ -3160,12 +2758,12 @@
       }
 
       const withinCutoff = checkWithinMealCutoff(fromDate, meals);
-      const newCut = {
+
+      db.mealCuts.unshift({
         id: 'mc_' + Date.now() + '_' + Math.random().toString(36).slice(2, 5),
         studentId: user.id,
         studentName: user.name,
-        schoolName: user.schoolName || '',
-        lop: normalizeClassName(user.lop),
+        lop: user.lop,
         khu: user.khu,
         phong: user.phong,
         giuong: user.giuong,
@@ -3177,23 +2775,11 @@
         gvcnStatus: 'Chờ GVCN xác nhận',
         kitchenStatus: 'Chờ chốt',
         createdAt: getNowTimeStr()
-      };
+      });
 
-      if (toDate < fromDate) {
-        showToast('Ngày kết thúc (Đến ngày) không được nhỏ hơn Từ ngày.', 'warning');
-        return;
-      }
-
-      db.mealCuts.unshift(newCut);
-      const pushed = await pushRecordToSupabase('mealCuts', newCut);
-      addAuditLog(`${user.name} (HS ${newCut.lop})`, `Gửi đơn xin cắt cơm (${fromDate} → ${toDate})`, 'Bếp ăn');
+      addAuditLog(`${user.name} (HS ${user.lop})`, `Gửi đơn xin cắt cơm (${fromDate} → ${toDate})`, 'Bếp ăn');
       saveDatabase(db, true, true);
-      showToast(
-        pushed
-          ? `Đã gửi đơn xin cắt cơm tới GVCN lớp ${newCut.lop} và đồng bộ cloud!`
-          : `Đã lưu đơn xin cắt cơm tại máy (chưa đồng bộ được lên Supabase).`,
-        pushed ? 'success' : 'warning'
-      );
+      showToast('Đã gửi đơn xin cắt cơm tới GVCN!', 'success');
       renderApp();
     }
 
@@ -3208,7 +2794,7 @@
         id: 'sh_' + Date.now() + '_' + Math.random().toString(36).slice(2, 5),
         ownerId: user.id,
         ownerName: user.name,
-        lop: normalizeClassName(user.lop),
+        lop: user.lop,
         khu: user.khu,
         phong: user.phong,
         giuong: user.giuong,
@@ -3238,18 +2824,18 @@
       renderApp();
     }
 
-    async function submitMaintenanceTicket(e) {
+    function submitMaintenanceTicket(e) {
       e.preventDefault();
       const user = getCurrentUser();
       const itemType = document.getElementById('mt-type').value.trim();
       const urgency = document.getElementById('mt-urgency').value;
       const description = document.getElementById('mt-desc').value.trim();
 
-      const ticket = {
+      db.maintenanceTickets.unshift({
         id: 'mt_' + Date.now() + '_' + Math.random().toString(36).slice(2, 5),
         reporterId: user.id,
         reporterName: user.name,
-        lop: normalizeClassName(user.lop),
+        lop: user.lop,
         khu: user.khu,
         phong: user.phong,
         giuong: user.giuong,
@@ -3259,10 +2845,8 @@
         status: 'Chờ Quản nhiệm xác nhận',
         maintenanceNote: '',
         updatedAt: getNowTimeStr()
-      };
+      });
 
-      db.maintenanceTickets.unshift(ticket);
-      await pushRecordToSupabase('maintenanceTickets', ticket);
       addAuditLog(`${user.name} (${user.khu} – ${user.phong} – ${user.giuong})`, `Báo hỏng: ${itemType} (${urgency})`, 'Cơ sở vật chất');
       saveDatabase(db, true, true);
       showToast('Đã gửi phiếu báo hỏng!', 'success');
@@ -3308,6 +2892,8 @@
       renderApp();
     }
 
+
+
     function notifyIncomingAnnouncement(ann) {
       const user = getCurrentUser();
       if (!user || !ann || ann.senderId === user.id) return;
@@ -3327,7 +2913,7 @@
         if (item.targetGroup === 'everyone') return true;
         if (item.targetGroup === 'specific_role') {
           if (item.targetSubRole === 'gvcn' && user.subRole === 'gvcn') {
-            return !item.targetScope || normalizeClassName(item.targetScope) === normalizeClassName(user.scopeClass);
+            return !item.targetScope || String(item.targetScope).trim().toLowerCase() === String(user.scopeClass || '').trim().toLowerCase();
           }
           if (item.targetSubRole === 'quannhiem' && user.subRole === 'quannhiem') {
             return !item.targetScope || String(item.targetScope).trim().toLowerCase() === String(user.scopeZone || '').trim().toLowerCase();
@@ -3395,13 +2981,39 @@
         createdAt: getNowTimeStr()
       };
 
-      const pushed = await pushRecordToSupabase('announcements', newAnn);
+      const ready = typeof ensureCloudRecordsTable === 'function' ? await ensureCloudRecordsTable() : false;
+      if (ready && window.smartdormSupabase) {
+        const { error: sendErr } = await window.smartdormSupabase
+          .from('smartdorm_records')
+          .upsert([{
+            id: String(newAnn.id),
+            collection: 'announcements',
+            payload: newAnn,
+            updated_at: new Date().toISOString()
+          }], { onConflict: 'id' });
+        if (sendErr) {
+          cloudRecordsReady = false;
+          db.announcements = [newAnn, ...(db.announcements || []).filter(a => a.id !== newAnn.id)];
+          addAuditLog(`${sender.name} (${sender.roleLabel})`, `Lưu thông báo "${title}" (chờ mở quyền bảng smartdorm_records)`, 'Thông báo');
+          saveDatabase(db, false, true);
+          showToast('Đã lưu thông báo tại phiên hiện tại (bảng smartdorm_records trên Supabase đang bị chặn quyền 401).', 'warning');
+          renderApp();
+          return;
+        }
+      } else {
+        db.announcements = [newAnn, ...(db.announcements || []).filter(a => a.id !== newAnn.id)];
+        addAuditLog(`${sender.name} (${sender.roleLabel})`, `Tạo thông báo "${title}" tới ${targetLabel}`, 'Thông báo');
+        saveDatabase(db, false, true);
+        showToast('Đã tạo thông báo (cần bật quyền truy cập bảng smartdorm_records trên Supabase để đồng bộ đa thiết bị).', 'warning');
+        renderApp();
+        return;
+      }
       db.announcements = [newAnn, ...(db.announcements || []).filter(a => a.id !== newAnn.id)];
-      addAuditLog(`${sender.name} (${sender.roleLabel})`, `Gửi thông báo "${title}" tới ${targetLabel}`, 'Thông báo');
-      saveDatabase(db, false, true);
-      showToast(pushed ? 'Đã gửi thông báo qua Supabase!' : 'Đã lưu thông báo tại phiên hiện tại.', pushed ? 'success' : 'warning');
+      addAuditLog(`${sender.name} (${sender.roleLabel})`, `Gửi trực tiếp thông báo "${title}" tới ${targetLabel}`, 'Thông báo');
+      showToast('Đã gửi thông báo qua Supabase tới máy người nhận!', 'success');
       renderApp();
     }
+
 
     async function deleteAnnouncement(annId) {
       const user = getCurrentUser();
@@ -3414,8 +3026,7 @@
       db.announcements = (db.announcements || []).filter(a => a.id !== annId);
       if (window.smartdormSupabase) {
         try {
-          const { error: delErr } = await window.smartdormSupabase.from('smartdorm_records').delete().eq('id', String(annId)).eq('collection', 'announcements');
-          if (delErr) console.warn('Không xóa được thông báo trên Supabase:', delErr.message);
+          await window.smartdormSupabase.from('smartdorm_records').delete().eq('id', String(annId));
         } catch (err) {
           console.warn('Không xóa được thông báo trên Supabase:', err);
         }
@@ -3534,27 +3145,20 @@
       const root = document.getElementById('app-root');
 
       if (user.subRole === 'gvcn') {
-        const myClassNorm = normalizeClassName(user.scopeClass);
-        const classCheckins = (db.healthCheckins || []).filter(h => normalizeClassName(h.lop) === myClassNorm);
-        // SỬA LỖI: Chuẩn hóa tên lớp khi lọc để đơn cắt cơm và đơn xin nghỉ tự quản luôn hiện đầy đủ cho GVCN
-        const classMealCuts = (db.mealCuts || []).filter(m => !myClassNorm || normalizeClassName(m.lop) === myClassNorm);
-        const classLeaves = (db.selfStudyLeaves || []).filter(l => !myClassNorm || normalizeClassName(l.lop) === myClassNorm);
+        const myClass = user.scopeClass || '';
+        const classCheckins = db.healthCheckins.filter(h => h.lop === myClass);
+        const classMealCuts = db.mealCuts.filter(m => m.lop === myClass);
 
         root.innerHTML = `
           <div class="space-y-5">
-            <div class="bg-white rounded-3xl p-5 border border-slate-200/80 flex items-center justify-between flex-wrap gap-2">
-              <div>
-                <span class="text-xs font-bold px-2.5 py-0.5 rounded-full bg-indigo-50 text-indigo-700">GVCN • Phạm vi lớp ${escapeHtml(myClassNorm || 'Tất cả')}</span>
-                <h2 class="text-xl font-extrabold text-slate-900 mt-1">Xin chào, ${escapeHtml(user.name)}</h2>
-              </div>
-              <button onclick="manualRefreshTeacherInbox()" class="px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-indigo-50 text-slate-700 hover:text-indigo-700 text-xs font-bold inline-flex items-center gap-1.5 border border-slate-200">
-                <i class="ph-bold ph-arrows-clockwise"></i> Làm mới đơn từ
-              </button>
+            <div class="bg-white rounded-3xl p-5 border border-slate-200/80">
+              <span class="text-xs font-bold px-2.5 py-0.5 rounded-full bg-indigo-50 text-indigo-700">GVCN • Phạm vi lớp ${escapeHtml(myClass)}</span>
+              <h2 class="text-xl font-extrabold text-slate-900 mt-1">Xin chào, ${escapeHtml(user.name)}</h2>
             </div>
 
             <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
               <div class="bg-white rounded-3xl p-5 border border-slate-200/80 space-y-3">
-                <h3 class="font-extrabold text-base text-slate-900">Sức khỏe & giấc ngủ lớp ${escapeHtml(myClassNorm)}</h3>
+                <h3 class="font-extrabold text-base text-slate-900">Sức khỏe & giấc ngủ lớp ${escapeHtml(myClass)}</h3>
                 ${classCheckins.length ? classCheckins.map(c => `
                   <div class="p-3.5 rounded-2xl bg-slate-50 border border-slate-200/80 text-xs space-y-1">
                     <div class="flex items-center justify-between font-bold text-slate-900">
@@ -3567,12 +3171,12 @@
               </div>
 
               <div class="bg-white rounded-3xl p-5 border border-slate-200/80 space-y-3">
-                <h3 class="font-extrabold text-base text-slate-900">Đơn xin cắt cơm lớp ${escapeHtml(myClassNorm)} (${classMealCuts.length})</h3>
+                <h3 class="font-extrabold text-base text-slate-900">Đơn xin cắt cơm lớp ${escapeHtml(myClass)}</h3>
                 ${classMealCuts.length ? classMealCuts.map(mc => `
                   <div class="p-3.5 rounded-2xl bg-slate-50 border border-slate-200/80 text-xs space-y-2">
                     <div class="flex items-center justify-between gap-2">
                       <div>
-                        <span class="font-bold text-slate-900">${escapeHtml(mc.studentName)} (${escapeHtml(mc.lop)})</span>
+                        <span class="font-bold text-slate-900">${escapeHtml(mc.studentName)}</span>
                         <span class="text-slate-500">• ${escapeHtml(mc.fromDate)} → ${escapeHtml(mc.toDate)} (${escapeHtml(mc.meals.join(', '))})</span>
                       </div>
                       <span class="px-2.5 py-0.5 rounded-full font-bold bg-indigo-50 text-indigo-700">${escapeHtml(mc.gvcnStatus)}</span>
@@ -3591,11 +3195,11 @@
             </div>
 
             <div class="bg-white rounded-3xl p-5 border border-slate-200/80 space-y-3">
-              <h3 class="font-extrabold text-base text-slate-900">Đơn xin nghỉ tự quản lớp ${escapeHtml(myClassNorm)} (${classLeaves.length})</h3>
-              ${classLeaves.length ? classLeaves.map(lv => `
+              <h3 class="font-extrabold text-base text-slate-900">Đơn xin nghỉ tự quản lớp ${escapeHtml(myClass)}</h3>
+              ${(db.selfStudyLeaves || []).filter(l => l.lop === myClass).length ? (db.selfStudyLeaves || []).filter(l => l.lop === myClass).map(lv => `
                 <div class="p-3.5 rounded-2xl bg-sky-50/50 border border-sky-200/80 text-xs space-y-2">
                   <div class="flex items-center justify-between gap-2 flex-wrap">
-                    <span class="font-bold text-sm text-slate-900">${escapeHtml(lv.studentName)} (${escapeHtml(lv.lop)}) • ${escapeHtml(lv.leaveDate)} (${escapeHtml(lv.session)})</span>
+                    <span class="font-bold text-sm text-slate-900">${escapeHtml(lv.studentName)} • ${escapeHtml(lv.leaveDate)} (${escapeHtml(lv.session)})</span>
                     <span class="px-2.5 py-0.5 rounded-full font-bold bg-white border border-sky-200 text-sky-900">${escapeHtml(lv.status)}</span>
                   </div>
                   <p class="text-slate-700">Nơi ở/địa điểm: <strong>${escapeHtml(lv.location)}</strong> • Lý do: <strong>${escapeHtml(lv.reason)}</strong></p>
@@ -3618,9 +3222,9 @@
       }
 
       const zone = user.scopeZone || '';
-      const zoneStudents = db.users.filter(u => u.group === 'student' && (!zone || u.khu === zone));
-      const zoneCheckins = db.healthCheckins.filter(h => !zone || h.khu === zone);
-      const zoneTickets = db.maintenanceTickets.filter(t => !zone || t.khu === zone);
+      const zoneStudents = db.users.filter(u => u.group === 'student' && u.khu === zone);
+      const zoneCheckins = db.healthCheckins.filter(h => h.khu === zone);
+      const zoneTickets = db.maintenanceTickets.filter(t => t.khu === zone);
 
       root.innerHTML = `
         <div class="space-y-5">
@@ -3686,14 +3290,8 @@
       `;
     }
 
-    async function manualRefreshTeacherInbox() {
-      cloudRecordsReady = null;
-      await syncRecordsFromSupabase();
-      showToast('Đã làm mới danh sách đơn xin nghỉ tự quản & đơn cắt cơm!', 'info');
-      renderApp();
-    }
 
-    async function submitSelfStudyLeave(e) {
+    function submitSelfStudyLeave(e) {
       e.preventDefault();
       const user = getCurrentUser();
       if (!user) return;
@@ -3706,8 +3304,7 @@
         id: 'ssl_' + Date.now() + '_' + Math.random().toString(36).slice(2, 5),
         studentId: user.id,
         studentName: user.name,
-        schoolName: user.schoolName || '',
-        lop: normalizeClassName(user.lop),
+        lop: user.lop,
         khu: user.khu,
         phong: user.phong,
         giuong: user.giuong,
@@ -3721,19 +3318,13 @@
       };
 
       db.selfStudyLeaves = [newLeave, ...(db.selfStudyLeaves || [])];
-      const pushed = await pushRecordToSupabase('selfStudyLeaves', newLeave);
-      addAuditLog(`${user.name} (HS ${newLeave.lop})`, `Gửi đơn xin nghỉ tự quản ngày ${leaveDate} (${session})`, 'Tự quản');
+      addAuditLog(`${user.name} (HS ${user.lop})`, `Gửi đơn xin nghỉ tự quản ngày ${leaveDate} (${session})`, 'Tự quản');
       saveDatabase(db, true, true);
-      showToast(
-        pushed
-          ? `Đã gửi đơn xin nghỉ tự quản tới GVCN lớp ${newLeave.lop} và đồng bộ cloud!`
-          : `Đã lưu đơn xin nghỉ tự quản tại máy (chưa đồng bộ được lên Supabase).`,
-        pushed ? 'success' : 'warning'
-      );
+      showToast('Đã gửi đơn xin nghỉ tự quản!', 'success');
       renderApp();
     }
 
-    async function reviewSelfStudyLeave(leaveId, decision) {
+    function reviewSelfStudyLeave(leaveId, decision) {
       const reviewer = getCurrentUser();
       const lv = (db.selfStudyLeaves || []).find(item => item.id === leaveId);
       if (!lv) return;
@@ -3744,31 +3335,20 @@
       lv.status = decision;
       lv.reviewedBy = reviewer ? `${reviewer.name} (${reviewer.roleLabel})` : 'Giáo viên';
       lv.reviewedAt = getNowTimeStr();
-      const pushed = await pushRecordToSupabase('selfStudyLeaves', lv);
       addAuditLog(reviewer?.roleLabel || 'Giáo viên', `${decision} đơn nghỉ tự quản của ${lv.studentName} (${lv.leaveDate})`, 'Tự quản');
       saveDatabase(db, true, true);
-      showToast(
-        pushed ? `Đã cập nhật "${decision}" & đồng bộ cloud!` : `Đã cập nhật "${decision}" tại máy (chưa đồng bộ cloud).`,
-        pushed ? 'success' : 'warning'
-      );
+      showToast(`Đã cập nhật: ${decision}`, 'success');
       renderApp();
     }
 
-    async function approveMealCutByGvcn(id) {
-      const reviewer = getCurrentUser();
+    function approveMealCutByGvcn(id) {
       const mc = db.mealCuts.find(item => item.id === id);
       if (!mc) return;
       mc.gvcnStatus = 'Đã xác nhận';
       mc.kitchenStatus = 'Đã chuyển Nhà ăn chốt suất';
-      mc.reviewedBy = reviewer ? `${reviewer.name} (${reviewer.roleLabel})` : 'GVCN';
-      mc.reviewedAt = getNowTimeStr();
-      const pushed = await pushRecordToSupabase('mealCuts', mc);
-      addAuditLog(mc.reviewedBy, `Xác nhận đơn cắt cơm của ${mc.studentName} (${mc.lop})`, 'Bếp ăn');
+      addAuditLog('GVCN', `Xác nhận đơn cắt cơm của ${mc.studentName} (${mc.lop})`, 'Bếp ăn');
       saveDatabase(db, true, true);
-      showToast(
-        pushed ? 'Đã xác nhận đơn cắt cơm & đồng bộ Nhà ăn!' : 'Đã xác nhận tại máy (chưa đồng bộ cloud).',
-        pushed ? 'success' : 'warning'
-      );
+      showToast('Đã xác nhận đơn cắt cơm!', 'success');
       renderApp();
     }
 
@@ -3783,12 +3363,11 @@
       renderApp();
     }
 
-    async function confirmTicketToMaintenance(ticketId) {
+    function confirmTicketToMaintenance(ticketId) {
       const tk = db.maintenanceTickets.find(t => t.id === ticketId);
       if (!tk) return;
       tk.status = 'Đã tiếp nhận';
       tk.updatedAt = getNowTimeStr();
-      await pushRecordToSupabase('maintenanceTickets', tk);
       addAuditLog('Giáo viên quản nhiệm', `Xác nhận phiếu ${tk.itemType} (${tk.khu} – ${tk.phong}) & chuyển Bảo trì`, 'Cơ sở vật chất');
       saveDatabase(db, true, true);
       showToast('Đã chuyển phiếu sang Bảo trì!', 'success');
@@ -3889,12 +3468,11 @@
       `;
     }
 
-    async function confirmPorridgeByHealth(id) {
+    function confirmPorridgeByHealth(id) {
       const pr = db.porridgeRequests.find(p => p.id === id);
       if (!pr) return;
       pr.healthStatus = 'Y tế đã xác nhận';
       pr.kitchenStatus = 'Đã xác nhận — Chờ nấu';
-      await pushRecordToSupabase('porridgeRequests', pr);
       addAuditLog('Y tế', `Xác nhận suất cháo bữa ${pr.meal} cho ${pr.studentName}`, 'Y tế & Bếp ăn');
       saveDatabase(db, true, true);
       showToast('Đã xác nhận ca đau ốm!', 'success');
@@ -3930,9 +3508,6 @@
               <span class="text-xs font-bold px-2.5 py-0.5 rounded-full bg-amber-50 text-amber-800">Nhà ăn nội trú • Không hiển thị triệu chứng bệnh lý</span>
               <h2 class="text-xl font-extrabold text-slate-900 mt-1">Xin chào, ${escapeHtml(user.name)}</h2>
             </div>
-
-            ${renderKitchenMenuManager(user)}
-            ${renderMealMenuViewer(user, { compact: true })}
 
             <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
               <div class="bg-white rounded-3xl p-5 border border-slate-200/80 space-y-3">
@@ -4012,18 +3587,17 @@
       `;
     }
 
-    async function markPorridgeReady(id) {
+    function markPorridgeReady(id) {
       const pr = db.porridgeRequests.find(p => p.id === id);
       if (!pr) return;
       pr.kitchenStatus = 'Đã hoàn tất';
-      await pushRecordToSupabase('porridgeRequests', pr);
       addAuditLog('Nhà ăn', `Hoàn tất suất cháo bữa ${pr.meal} (${pr.khu} – ${pr.phong})`, 'Bếp ăn');
       saveDatabase(db, true, true);
       showToast('Đã cập nhật trạng thái suất cháo!', 'success');
       renderApp();
     }
 
-    async function updateMaintenanceStatus(id, nextStatus) {
+    function updateMaintenanceStatus(id, nextStatus) {
       const tk = db.maintenanceTickets.find(t => t.id === id);
       if (!tk) return;
       const noteInput = document.getElementById(`mnote-${id}`);
@@ -4032,7 +3606,6 @@
       }
       tk.status = nextStatus;
       tk.updatedAt = getNowTimeStr();
-      await pushRecordToSupabase('maintenanceTickets', tk);
       addAuditLog('Bảo trì', `Cập nhật phiếu ${tk.itemType} (${tk.khu} – ${tk.phong}) → "${nextStatus}"`, 'Cơ sở vật chất');
       saveDatabase(db, true, true);
       showToast(`Đã cập nhật trạng thái: ${nextStatus}`, 'success');
@@ -4185,332 +3758,6 @@
       } catch (err) {
         showToast('Không thể khôi phục bản sao lưu này.', 'error');
       }
-    }
-
-    function getMondayIso(dateInput) {
-      const base = typeof dateInput === 'string' && dateInput.length === 10 ? dateInput + 'T00:00:00' : dateInput;
-      const d = new Date(base);
-      const day = d.getDay();
-      const diff = (day === 0 ? -6 : 1 - day);
-      d.setDate(d.getDate() + diff);
-      return d.toISOString().slice(0, 10);
-    }
-
-    function addDaysIso(isoDate, deltaDays) {
-      const d = new Date(isoDate + 'T00:00:00');
-      d.setDate(d.getDate() + deltaDays);
-      return d.toISOString().slice(0, 10);
-    }
-
-    function ensureMenuUiState() {
-      const today = getLocalTodayIso();
-      if (!db.menuUiState) {
-        db.menuUiState = {
-          viewMode: 'day',
-          anchorDate: today,
-          selectedMonth: today.slice(0, 7),
-          kitchenWeekStart: getMondayIso(today),
-          kitchenReason: 'Cập nhật thực đơn tuần'
-        };
-      } else if (!db.menuUiState.kitchenWeekStart) {
-        db.menuUiState.kitchenWeekStart = getMondayIso(today);
-      }
-      if (!Array.isArray(db.mealMenus)) db.mealMenus = [];
-      if (!Array.isArray(db.mealMenuLogs)) db.mealMenuLogs = [];
-      return db.menuUiState;
-    }
-
-    async function syncMealMenusFromSupabase() {
-      const sb = window.smartdormSupabase;
-      if (!sb) return;
-      try {
-        const [menusRes, logsRes] = await Promise.all([
-          sb.from('meal_menus').select('*').order('menu_date', { ascending: true }),
-          sb.from('meal_menu_logs').select('*').order('changed_at', { ascending: false }).limit(200)
-        ]);
-        if (!menusRes.error && Array.isArray(menusRes.data)) {
-          db.mealMenus = menusRes.data;
-        }
-        if (!logsRes.error && Array.isArray(logsRes.data)) {
-          db.mealMenuLogs = logsRes.data;
-        }
-        saveDatabase(db, false, false);
-      } catch (err) {
-        console.warn('Chưa đồng bộ được meal_menus:', err?.message || err);
-      }
-    }
-    window.syncMealMenusFromSupabase = syncMealMenusFromSupabase;
-
-    function setMenuViewMode(mode) {
-      const st = ensureMenuUiState();
-      st.viewMode = mode;
-      renderApp();
-    }
-
-    function shiftMenuAnchor(deltaDays) {
-      const st = ensureMenuUiState();
-      if (st.viewMode === 'month') {
-        const [y, m] = st.selectedMonth.split('-').map(Number);
-        const next = new Date(y, (m - 1) + deltaDays, 1);
-        st.selectedMonth = `${next.getFullYear()}-${String(next.getMonth() + 1).padStart(2, '0')}`;
-        st.anchorDate = `${st.selectedMonth}-01`;
-      } else if (st.viewMode === 'week') {
-        st.anchorDate = addDaysIso(st.anchorDate, deltaDays * 7);
-        st.selectedMonth = st.anchorDate.slice(0, 7);
-      } else {
-        st.anchorDate = addDaysIso(st.anchorDate, deltaDays);
-        st.selectedMonth = st.anchorDate.slice(0, 7);
-      }
-      renderApp();
-    }
-
-    function selectMenuDate(isoDate) {
-      const st = ensureMenuUiState();
-      st.anchorDate = isoDate;
-      st.selectedMonth = isoDate.slice(0, 7);
-      st.viewMode = 'day';
-      renderApp();
-    }
-
-    function getMenuEntry(dateIso, slot) {
-      return (db.mealMenus || []).find(m => m.menu_date === dateIso && m.meal_slot === slot) || null;
-    }
-
-    function getDateChangeLogs(dateIso) {
-      return (db.mealMenuLogs || []).filter(l => l.menu_date === dateIso);
-    }
-
-    function renderMealMenuViewer(user, opts = {}) {
-      const st = ensureMenuUiState();
-      const anchor = st.anchorDate;
-      const changedSet = new Set((db.mealMenuLogs || []).map(l => l.menu_date));
-
-      let bodyHtml = '';
-      if (st.viewMode === 'day') {
-        const lunch = getMenuEntry(anchor, 'lunch');
-        const afternoon = getMenuEntry(anchor, 'afternoon');
-        const logs = getDateChangeLogs(anchor);
-        bodyHtml = `
-          <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
-            ${['lunch', 'afternoon'].map(slot => {
-              const entry = slot === 'lunch' ? lunch : afternoon;
-              const label = slot === 'lunch' ? 'Bữa trưa (10:45–12:00)' : 'Bữa chiều (16:45–18:00)';
-              const hasLog = logs.some(l => l.meal_slot === slot);
-              return `
-                <div class="p-4 rounded-2xl border ${slot === 'lunch' ? 'border-amber-200 bg-amber-50/40' : 'border-indigo-200 bg-indigo-50/40'} space-y-1.5">
-                  <div class="flex items-center justify-between gap-2">
-                    <span class="text-xs font-extrabold text-slate-900">${label}</span>
-                    ${hasLog ? '<span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-rose-100 text-rose-800">Đã cập nhật</span>' : ''}
-                  </div>
-                  <p class="text-sm font-semibold text-slate-800">${entry ? escapeHtml(entry.dishes) : 'Chưa đăng thực đơn'}</p>
-                  ${entry?.note ? `<p class="text-xs text-slate-600">Ghi chú: ${escapeHtml(entry.note)}</p>` : ''}
-                </div>
-              `;
-            }).join('')}
-          </div>
-          ${logs.length ? `
-            <div class="mt-3 p-3 rounded-2xl bg-rose-50/70 border border-rose-200 text-xs space-y-1">
-              <p class="font-bold text-rose-900">Lịch sử đổi món ngày ${escapeHtml(anchor)}</p>
-              ${logs.map(l => `
-                <p class="text-rose-800">• ${l.meal_slot === 'lunch' ? 'Trưa' : 'Chiều'}: <span class="line-through">${escapeHtml(l.old_dishes || 'Trống')}</span> → <strong>${escapeHtml(l.new_dishes)}</strong> ${l.reason ? `(${escapeHtml(l.reason)})` : ''}</p>
-              `).join('')}
-            </div>
-          ` : ''}
-        `;
-      } else if (st.viewMode === 'week') {
-        const weekStart = getMondayIso(anchor);
-        const days = Array.from({ length: 7 }, (_, i) => addDaysIso(weekStart, i));
-        bodyHtml = `
-          <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-7 gap-2.5">
-            ${days.map((dIso, idx) => {
-              const l = getMenuEntry(dIso, 'lunch');
-              const a = getMenuEntry(dIso, 'afternoon');
-              const isChanged = changedSet.has(dIso);
-              const isSelected = dIso === anchor;
-              return `
-                <button type="button" onclick="selectMenuDate('${dIso}')" class="text-left p-3 rounded-2xl border transition ${isSelected ? 'border-indigo-600 bg-indigo-50/60' : 'border-slate-200 bg-white hover:border-slate-300'} space-y-1.5">
-                  <div class="flex items-center justify-between">
-                    <span class="text-xs font-extrabold text-slate-900">${idx === 6 ? 'CN' : 'T' + (idx + 2)} • ${dIso.slice(5)}</span>
-                    ${isChanged ? '<span class="w-2 h-2 rounded-full bg-rose-500" title="Có thay đổi"></span>' : ''}
-                  </div>
-                  <div class="text-[11px]"><strong class="text-amber-700">Trưa:</strong> ${l ? escapeHtml(l.dishes) : '<span class="text-slate-400">Chưa có</span>'}</div>
-                  <div class="text-[11px]"><strong class="text-indigo-700">Chiều:</strong> ${a ? escapeHtml(a.dishes) : '<span class="text-slate-400">Chưa có</span>'}</div>
-                </button>
-              `;
-            }).join('')}
-          </div>
-        `;
-      } else {
-        const [y, m] = st.selectedMonth.split('-').map(Number);
-        const firstDay = new Date(y, m - 1, 1);
-        const daysInMonth = new Date(y, m, 0).getDate();
-        const startOffset = (firstDay.getDay() + 6) % 7;
-        const cells = [];
-        for (let i = 0; i < startOffset; i++) cells.push(null);
-        for (let day = 1; day <= daysInMonth; day++) {
-          cells.push(`${st.selectedMonth}-${String(day).padStart(2, '0')}`);
-        }
-        bodyHtml = `
-          <div class="grid grid-cols-7 gap-1.5 text-center text-[11px] font-bold text-slate-500 mb-1.5">
-            <div>T2</div><div>T3</div><div>T4</div><div>T5</div><div>T6</div><div>T7</div><div>CN</div>
-          </div>
-          <div class="grid grid-cols-7 gap-1.5">
-            ${cells.map(dIso => {
-              if (!dIso) return '<div class="h-16 rounded-xl bg-slate-50/50"></div>';
-              const hasMenu = Boolean(getMenuEntry(dIso, 'lunch') || getMenuEntry(dIso, 'afternoon'));
-              const isChanged = changedSet.has(dIso);
-              const isSelected = dIso === anchor;
-              return `
-                <button type="button" onclick="selectMenuDate('${dIso}')" class="h-16 p-1.5 rounded-xl border text-left flex flex-col justify-between transition ${isSelected ? 'border-indigo-600 bg-indigo-50' : hasMenu ? 'border-emerald-200 bg-emerald-50/40' : 'border-slate-200 bg-white'}">
-                  <div class="flex items-center justify-between">
-                    <span class="text-xs font-bold text-slate-900">${Number(dIso.slice(8))}</span>
-                    ${isChanged ? '<span class="text-[9px] font-bold px-1 rounded bg-rose-100 text-rose-700">Đổi</span>' : ''}
-                  </div>
-                  <span class="text-[10px] text-slate-600 truncate">${hasMenu ? 'Có thực đơn' : 'Trống'}</span>
-                </button>
-              `;
-            }).join('')}
-          </div>
-        `;
-      }
-
-      return `
-        <section class="bg-white rounded-3xl p-5 border border-slate-200/80 shadow-sm space-y-4">
-          <div class="flex flex-wrap items-center justify-between gap-3">
-            <div>
-              <span class="text-xs font-bold px-2.5 py-0.5 rounded-full bg-orange-50 text-orange-700">Thực đơn nội trú</span>
-              <h3 class="text-base sm:text-lg font-extrabold text-slate-900 mt-1">
-                ${st.viewMode === 'month' ? `Tháng ${escapeHtml(st.selectedMonth)}` : st.viewMode === 'week' ? `Tuần từ ${escapeHtml(getMondayIso(anchor))}` : `Ngày ${escapeHtml(anchor)}`}
-              </h3>
-            </div>
-            <div class="flex items-center gap-1.5 flex-wrap">
-              <div class="inline-flex rounded-xl bg-slate-100 p-1 text-xs font-bold">
-                <button type="button" onclick="setMenuViewMode('day')" class="px-3 py-1.5 rounded-lg ${st.viewMode === 'day' ? 'bg-white text-indigo-700 shadow-sm' : 'text-slate-600'}">Ngày</button>
-                <button type="button" onclick="setMenuViewMode('week')" class="px-3 py-1.5 rounded-lg ${st.viewMode === 'week' ? 'bg-white text-indigo-700 shadow-sm' : 'text-slate-600'}">Tuần</button>
-                <button type="button" onclick="setMenuViewMode('month')" class="px-3 py-1.5 rounded-lg ${st.viewMode === 'month' ? 'bg-white text-indigo-700 shadow-sm' : 'text-slate-600'}">Tháng</button>
-              </div>
-              <button type="button" onclick="shiftMenuAnchor(-1)" class="px-2.5 py-2 rounded-xl border border-slate-200 text-xs font-bold hover:bg-slate-50"><i class="ph-bold ph-caret-left"></i></button>
-              <button type="button" onclick="selectMenuDate(new Date().toISOString().slice(0,10))" class="px-3 py-2 rounded-xl border border-slate-200 text-xs font-bold hover:bg-slate-50">Hôm nay</button>
-              <button type="button" onclick="shiftMenuAnchor(1)" class="px-2.5 py-2 rounded-xl border border-slate-200 text-xs font-bold hover:bg-slate-50"><i class="ph-bold ph-caret-right"></i></button>
-              ${opts.showKitchenJump ? `<button type="button" onclick="openStudentModule('kitchen')" class="px-3 py-2 rounded-xl bg-amber-600 text-white text-xs font-bold">Cắt cơm / Cháo</button>` : ''}
-            </div>
-          </div>
-          ${bodyHtml}
-        </section>
-      `;
-    }
-
-    function renderKitchenMenuManager(user) {
-      const st = ensureMenuUiState();
-      const weekStart = getMondayIso(st.kitchenWeekStart || getLocalTodayIso());
-      st.kitchenWeekStart = weekStart;
-      const days = Array.from({ length: 7 }, (_, i) => addDaysIso(weekStart, i));
-
-      return `
-        <section class="bg-white rounded-3xl p-5 border border-amber-200 shadow-sm space-y-4">
-          <div class="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <span class="text-xs font-bold px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-900">Nhà ăn • Đăng thực đơn theo tuần</span>
-              <h3 class="text-base sm:text-lg font-extrabold text-slate-900 mt-1">Tuần bắt đầu từ ${escapeHtml(weekStart)}</h3>
-            </div>
-            <div class="flex items-center gap-2">
-              <button type="button" onclick="shiftKitchenWeek(-7)" class="px-3 py-1.5 rounded-xl border border-slate-300 text-xs font-bold hover:bg-slate-50">Tuần trước</button>
-              <button type="button" onclick="shiftKitchenWeek(7)" class="px-3 py-1.5 rounded-xl border border-slate-300 text-xs font-bold hover:bg-slate-50">Tuần sau</button>
-            </div>
-          </div>
-
-          <form onsubmit="saveKitchenWeekMenu(event)" class="space-y-3">
-            <div class="grid grid-cols-1 md:grid-cols-2 gap-2.5">
-              ${days.map((dIso, i) => {
-                const l = getMenuEntry(dIso, 'lunch');
-                const a = getMenuEntry(dIso, 'afternoon');
-                return `
-                  <div class="p-3 rounded-2xl bg-slate-50 border border-slate-200 space-y-2">
-                    <p class="text-xs font-extrabold text-slate-900">${i === 6 ? 'Chủ nhật' : 'Thứ ' + (i + 2)} (${dIso})</p>
-                    <input name="lunch_${dIso}" type="text" value="${escapeHtml(l?.dishes || '')}" placeholder="Bữa trưa (10:45–12:00)" class="w-full px-3 py-1.5 rounded-xl border border-slate-300 text-xs bg-white" />
-                    <input name="afternoon_${dIso}" type="text" value="${escapeHtml(a?.dishes || '')}" placeholder="Bữa chiều (16:45–18:00)" class="w-full px-3 py-1.5 rounded-xl border border-slate-300 text-xs bg-white" />
-                  </div>
-                `;
-              }).join('')}
-            </div>
-
-            <div class="flex flex-wrap items-center gap-2">
-              <input id="kitchen-menu-reason" type="text" value="${escapeHtml(st.kitchenReason || 'Cập nhật thực đơn tuần')}" placeholder="Lý do đổi món (nếu có)" class="flex-1 min-w-[220px] px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs sm:text-sm" />
-              <button type="submit" class="px-5 py-2.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs sm:text-sm font-bold">
-                Lưu thực đơn tuần lên Supabase
-              </button>
-            </div>
-          </form>
-        </section>
-      `;
-    }
-
-    function shiftKitchenWeek(deltaDays) {
-      const st = ensureMenuUiState();
-      st.kitchenWeekStart = addDaysIso(st.kitchenWeekStart, deltaDays);
-      renderApp();
-    }
-
-    async function saveKitchenWeekMenu(e) {
-      e.preventDefault();
-      const user = getCurrentUser();
-      const st = ensureMenuUiState();
-      const weekStart = st.kitchenWeekStart;
-      const days = Array.from({ length: 7 }, (_, i) => addDaysIso(weekStart, i));
-      const reason = (document.getElementById('kitchen-menu-reason')?.value || 'Cập nhật thực đơn tuần').trim();
-      st.kitchenReason = reason;
-
-      const upsertRows = [];
-      const logRows = [];
-
-      days.forEach(dIso => {
-        ['lunch', 'afternoon'].forEach(slot => {
-          const input = e.target.querySelector(`[name="${slot}_${dIso}"]`);
-          const newDishes = (input?.value || '').trim();
-          if (!newDishes) return;
-          const oldEntry = getMenuEntry(dIso, slot);
-          if (oldEntry && oldEntry.dishes && oldEntry.dishes.trim() !== newDishes) {
-            logRows.push({
-              menu_date: dIso,
-              meal_slot: slot,
-              old_dishes: oldEntry.dishes,
-              new_dishes: newDishes,
-              reason
-            });
-          }
-          upsertRows.push({
-            menu_date: dIso,
-            meal_slot: slot,
-            dishes: newDishes,
-            note: '',
-            status: 'published',
-            updated_at: new Date().toISOString()
-          });
-        });
-      });
-
-      if (!upsertRows.length) {
-        showToast('Nhập ít nhất một bữa ăn trước khi lưu.', 'warning');
-        return;
-      }
-
-      const sb = window.smartdormSupabase;
-      if (sb) {
-        const { error } = await sb.from('meal_menus').upsert(upsertRows, { onConflict: 'menu_date,meal_slot' });
-        if (error) {
-          showToast('Lỗi lưu thực đơn lên Supabase: ' + error.message, 'error');
-          return;
-        }
-        if (logRows.length) {
-          await sb.from('meal_menu_logs').insert(logRows);
-        }
-      }
-
-      await syncMealMenusFromSupabase();
-      addAuditLog(user?.name || 'Nhà ăn', `Cập nhật thực đơn tuần từ ${weekStart} (${upsertRows.length} bữa)`, 'Bếp ăn');
-      saveDatabase(db, true, true);
-      showToast(`Đã lưu ${upsertRows.length} bữa thực đơn!`, 'success');
-      renderApp();
     }
 
     window.addEventListener('DOMContentLoaded', () => {
